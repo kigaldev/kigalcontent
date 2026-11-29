@@ -495,6 +495,58 @@ class HybridLLMRouter:
             message="Operando con motor determinista nativo.",
         )
 
+    async def _ollama_chat_stream(
+        self,
+        *,
+        base_url: str,
+        api_key: str,
+        model_name: str,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float | None = 0.4,
+    ) -> str:
+        """Stream Ollama /api/chat tokens so Cloudflare Tunnel never hits its 100s idle timeout."""
+        payload: dict[str, Any] = {
+            "model": model_name,
+            "stream": True,
+            "think": False,
+            "format": "json",
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+        if temperature is not None:
+            payload["options"] = {"temperature": temperature}
+
+        chunks: list[str] = []
+        timeout = httpx.Timeout(connect=15.0, read=120.0, write=15.0, pool=15.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            async with client.stream(
+                "POST",
+                f"{base_url.rstrip('/')}/api/chat",
+                headers=self._ollama_headers(api_key),
+                json=payload,
+            ) as resp:
+                if resp.status_code != 200:
+                    return ""
+                async for line in resp.aiter_lines():
+                    raw = line.strip()
+                    if not raw:
+                        continue
+                    try:
+                        evt = json.loads(raw)
+                    except Exception:
+                        continue
+                    msg = evt.get("message")
+                    if isinstance(msg, dict):
+                        piece = msg.get("content")
+                        if piece:
+                            chunks.append(str(piece))
+                    if evt.get("done"):
+                        break
+        return "".join(chunks)
+
     async def _invoke_json(
         self,
         agent_id: str,
@@ -526,27 +578,18 @@ class HybridLLMRouter:
                     probe.get("models") or [],
                 )
                 try:
-                    async with httpx.AsyncClient(timeout=120.0) as client:
-                        resp = await client.post(
-                            f"{cfg['ollama_base_url']}/api/chat",
-                            headers=self._ollama_headers(cfg["ollama_api_key"]),
-                            json={
-                                "model": model_name,
-                                "stream": False,
-                                "think": False,
-                                "format": "json",
-                                "messages": [
-                                    {"role": "system", "content": system_prompt},
-                                    {"role": "user", "content": user_prompt},
-                                ],
-                                "options": {"temperature": 0.4},
-                            },
-                        )
-                        if resp.status_code == 200:
-                            content = resp.json().get("message", {}).get("content", "")
-                            parsed = _extract_json_object(content)
-                            if parsed:
-                                return parsed, f"ollama:{model_name}"
+                    content = await self._ollama_chat_stream(
+                        base_url=cfg["ollama_base_url"],
+                        api_key=cfg["ollama_api_key"],
+                        model_name=model_name,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        temperature=0.4,
+                    )
+                    if content:
+                        parsed = _extract_json_object(content)
+                        if parsed:
+                            return parsed, f"ollama:{model_name}"
                 except Exception as exc:
                     logger.warning("Ollama inference fallback triggered: %s", exc)
 
@@ -1064,34 +1107,26 @@ class HybridLLMRouter:
                 )
                 if not model_name:
                     return None
-                async with httpx.AsyncClient(timeout=120.0) as client:
-                    resp = await client.post(
-                        f"{cfg['ollama_base_url'].rstrip('/')}/api/chat",
-                        headers=self._ollama_headers(cfg["ollama_api_key"]),
-                        json={
-                            "model": model_name,
-                            "stream": False,
-                            "think": False,
-                            "format": "json",
-                            "messages": [
-                                {"role": "system", "content": system_prompt},
-                                {"role": "user", "content": user_prompt},
-                            ],
-                        },
-                    )
-                    if resp.status_code == 200:
-                        raw_text = resp.json().get("message", {}).get("content", "")
-                        parsed = _extract_json_object(raw_text)
-                        if parsed and parsed.get("post_body"):
-                            return {
-                                "hook": str(parsed.get("hook") or clean_title)[:135],
-                                "post_body": str(parsed["post_body"]).strip(),
-                                "first_comment": str(parsed.get("first_comment") or "").strip(),
-                                "hashtags": parsed.get("hashtags") or SocialCopyCraftEngine._extract_dynamic_hashtags(clean_title, source_notes),
-                                "engine": f"IA Local (Ollama · {model_name})",
-                                "used_ai_llm": True,
-                                "note": f"🖥️ Borrador reescrito y optimizado con tu modelo local Ollama ({model_name}, 0 € coste).",
-                            }
+                raw_text = await self._ollama_chat_stream(
+                    base_url=cfg["ollama_base_url"].rstrip("/"),
+                    api_key=cfg["ollama_api_key"],
+                    model_name=model_name,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    temperature=None,
+                )
+                if raw_text:
+                    parsed = _extract_json_object(raw_text)
+                    if parsed and parsed.get("post_body"):
+                        return {
+                            "hook": str(parsed.get("hook") or clean_title)[:135],
+                            "post_body": str(parsed["post_body"]).strip(),
+                            "first_comment": str(parsed.get("first_comment") or "").strip(),
+                            "hashtags": parsed.get("hashtags") or SocialCopyCraftEngine._extract_dynamic_hashtags(clean_title, source_notes),
+                            "engine": f"IA Local (Ollama · {model_name})",
+                            "used_ai_llm": True,
+                            "note": f"🖥️ Borrador reescrito y optimizado con tu modelo local Ollama ({model_name}, 0 € coste).",
+                        }
             except Exception as exc:
                 logger.warning("Ollama local polish_linkedin_post failed: %s", exc)
             return None

@@ -1936,9 +1936,36 @@ async def generate_script_endpoint(
         )
         _, wc, est_sec, _ = compute_block_metrics(computed_blocks, body.wpm_rate, body.duration_preset)
 
-    ice_info, _ = await llm_router.generate_hooks_with_skill(
-        topic, 8.5, 8.0, 8.0, creator_profile=profile_dict
-    )
+    # Build hook variants directly from the generated script HOOK block + A/B packaging
+    # variants so /scripts/generate makes a single fast LLM round-trip instead of two
+    # sequential 120s calls (which caused n8n Flow 01 to hit the 240s HTTP timeout).
+    primary_hook_block = computed_blocks[0] if computed_blocks else None
+    hook_candidates: list[HookCandidate] = []
+    if primary_hook_block and primary_hook_block.spoken_text:
+        hook_candidates.append(
+            HookCandidate(
+                category="Principal (Guión)",
+                hook_text=primary_hook_block.spoken_text.strip(),
+                pattern_interrupt=primary_hook_block.visual_cue.strip() or "Zoom-in rápido en cámara + titular en pantalla",
+                estimated_hold_rate=74.5,
+            )
+        )
+    for idx, ab in enumerate(ab_variants[:3]):
+        if len(hook_candidates) >= 3:
+            break
+        hook_candidates.append(
+            HookCandidate(
+                category=f"Ángulo {ab.variant_label or chr(65 + idx)}",
+                hook_text=ab.title.strip(),
+                pattern_interrupt=ab.thumbnail_concept.strip() or "Corte visual de alto contraste en 0:02",
+                estimated_hold_rate=round(71.0 - idx * 1.8, 1),
+            )
+        )
+    if not hook_candidates:
+        ice_info, _ = await llm_router.generate_hooks_with_skill(
+            topic, 8.5, 8.0, 8.0, creator_profile=profile_dict
+        )
+        hook_candidates = list(ice_info.hook_candidates)
 
     project.target_duration = body.duration_preset.value
     project.conversion_goal = body.conversion_goal.value
@@ -1951,7 +1978,7 @@ async def generate_script_endpoint(
         conversion_goal=body.conversion_goal.value,
         wpm_rate=body.wpm_rate,
         two_column_blocks=[b.model_dump(mode="json") for b in computed_blocks],
-        hook_variants=[h.model_dump(mode="json") for h in ice_info.hook_candidates],
+        hook_variants=[h.model_dump(mode="json") for h in hook_candidates],
         selected_hook_index=0,
         cta_text=cta_text,
         word_count=wc,
