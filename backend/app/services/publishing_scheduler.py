@@ -477,6 +477,22 @@ async def run_due_scheduled_posts(db: AsyncSession) -> list[dict[str, Any]]:
             sp.published_at = now_utc
             sp.publish_error = None
 
+            # Keep Kanban board in sync: move parent project to PUBLISHED_LIVE automatically.
+            if project is not None and project.current_state not in ("PUBLISHED_LIVE", "AUDITED_CLOSED_LOOP"):
+                prev_state = project.current_state
+                project.current_state = "PUBLISHED_LIVE"
+                history = list(project.state_history or [])
+                history.append(
+                    {
+                        "from": prev_state,
+                        "to": "PUBLISHED_LIVE",
+                        "agent": "PublishingScheduler",
+                        "tier": 3,
+                        "timestamp": now_utc.isoformat(),
+                    }
+                )
+                project.state_history = history
+
             if ws_id is not None:
                 db.add(
                     AuditLog(

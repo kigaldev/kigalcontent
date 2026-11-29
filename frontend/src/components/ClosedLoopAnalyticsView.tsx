@@ -3,11 +3,17 @@
 import React, { useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   Brain,
+  CheckCircle2,
+  ExternalLink,
   FlaskConical,
   HelpCircle,
   Layers,
+  Loader2,
+  PenLine,
+  RefreshCw,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
@@ -72,10 +78,83 @@ export function ClosedLoopAnalyticsView({
   const [sendsReach, setSendsReach] = useState(0);
   const [rmtaDiag, setRmtaDiag] = useState<RMTADiagnosisResponse | null>(null);
 
+  // Live network sync & inline manual metrics state
+  const [syncing, setSyncing] = useState(false);
+  const [syncWarnings, setSyncWarnings] = useState<string[]>([]);
+  const [editingPostKey, setEditingPostKey] = useState<string | null>(null);
+  const [manualViews, setManualViews] = useState(0);
+  const [manualLikes, setManualLikes] = useState(0);
+  const [manualComments, setManualComments] = useState(0);
+  const [manualShares, setManualShares] = useState(0);
+  const [savingManual, setSavingManual] = useState(false);
+
+  const publishedPosts = analytics?.published_posts ?? [];
+  const channelConnections = analytics?.channel_connections ?? [];
+  const totalViewsSum =
+    analytics?.snapshots.reduce((acc, s) => acc + (s.view_count || 0), 0) ?? 0;
+
   const activeSnap =
     analytics?.snapshots.find((s) => s.window_type === windowType) ??
     analytics?.snapshots[0];
   const retentionPoints = activeSnap?.retention_curve ?? [];
+
+  const handleSyncNetworks = async () => {
+    if (!backendOnline) {
+      showToast("info", "Conecta el backend para sincronizar métricas.");
+      return;
+    }
+    setSyncing(true);
+    setSyncWarnings([]);
+    try {
+      const res = await apiClient.syncAnalytics();
+      setSyncWarnings(res.warnings ?? []);
+      await onRefresh();
+      if (res.synced_count > 0) {
+        showToast("success", `Sincronizadas métricas reales de ${res.synced_count} publicación(es).`);
+      } else if ((res.warnings ?? []).length > 0) {
+        showToast("info", "Sincronización completada con avisos de permisos API. Revisa el detalle abajo.");
+      } else {
+        showToast("info", "No se encontraron publicaciones nuevas con ID de plataforma para sincronizar.");
+      }
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Error sincronizando métricas");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const openManualEditor = (item: NonNullable<typeof analytics>["published_posts"] extends Array<infer T> | undefined ? T : never) => {
+    const key = item.post_id ?? item.project_id;
+    setEditingPostKey(key);
+    setManualViews(item.view_count || 0);
+    setManualLikes(item.likes || 0);
+    setManualComments(item.comments || 0);
+    setManualShares(item.shares || 0);
+  };
+
+  const handleSaveManualMetrics = async (item: NonNullable<typeof analytics>["published_posts"] extends Array<infer T> | undefined ? T : never) => {
+    setSavingManual(true);
+    try {
+      await apiClient.recordManualAnalyticsSnapshot({
+        project_id: item.project_id,
+        social_post_id: item.post_id,
+        channel: item.channel,
+        canonical_url: item.canonical_url,
+        window_type: windowType,
+        view_count: manualViews,
+        likes: manualLikes,
+        comments: manualComments,
+        shares: manualShares,
+      });
+      setEditingPostKey(null);
+      await onRefresh();
+      showToast("success", `Métricas guardadas para ${item.asset_code || item.title}.`);
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Error guardando métricas");
+    } finally {
+      setSavingManual(false);
+    }
+  };
 
   // Build SVG polyline coordinates
   const maxSec = Math.max(...retentionPoints.map((p) => p.sec), 60);
@@ -226,19 +305,23 @@ export function ClosedLoopAnalyticsView({
       {/* Key Metrics Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-          <span className="text-xs text-slate-400">Visualizaciones Totales</span>
+          <span className="text-xs text-slate-400">Visualizaciones / Impresiones</span>
           <div className="text-2xl font-bold text-white mt-1">
-            {activeSnap ? activeSnap.view_count.toLocaleString() : "0"}
+            {totalViewsSum > 0 ? totalViewsSum.toLocaleString() : "0"}
           </div>
           <span className="text-[11px] text-slate-400 font-semibold mt-1 inline-block">
-            {activeSnap ? `Ventana: ${activeSnap.window_type}` : "Aún no hay publicaciones medidas"}
+            {analytics && analytics.snapshots.length > 0
+              ? `${analytics.snapshots.length} publicación(es) medida(s)`
+              : publishedPosts.length > 0
+              ? `${publishedPosts.length} publicada(s) · pulsa Sincronizar o Registrar`
+              : "Aún no hay publicaciones medidas"}
           </span>
         </div>
 
         <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
           <span className="text-xs text-slate-400">Retención inicial (3 seg)</span>
           <div className="text-2xl font-bold text-cyan-300 mt-1">
-            {activeSnap ? `${activeSnap.hold_rate_3s}%` : "--"}
+            {activeSnap?.hold_rate_3s != null ? `${activeSnap.hold_rate_3s}%` : "--"}
           </div>
           <span className="text-[11px] text-slate-400 mt-1 inline-block">
             Meta recomendada: &gt;70%
@@ -248,7 +331,7 @@ export function ClosedLoopAnalyticsView({
         <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
           <span className="text-xs text-slate-400">Vieron el video completo</span>
           <div className="text-2xl font-bold text-violet-300 mt-1">
-            {activeSnap ? `${activeSnap.completion_rate}%` : "--"}
+            {activeSnap?.completion_rate != null ? `${activeSnap.completion_rate}%` : "--"}
           </div>
           <span className="text-[11px] text-slate-400 mt-1 inline-block">
             Meta en shorts: &gt;50%
@@ -256,13 +339,244 @@ export function ClosedLoopAnalyticsView({
         </div>
 
         <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
-          <span className="text-xs text-slate-400">Compartidos por Mensaje</span>
+          <span className="text-xs text-slate-400">Compartidos por Alcance</span>
           <div className="text-2xl font-bold text-emerald-300 mt-1">
-            {activeSnap ? `${activeSnap.sends_per_reach}%` : "--"}
+            {activeSnap?.sends_per_reach != null ? `${activeSnap.sends_per_reach}%` : "--"}
           </div>
           <span className="text-[11px] text-slate-400 font-semibold mt-1 inline-block">
-            {activeSnap ? (activeSnap.sends_per_reach >= 2.0 ? "Contenido muy viral" : "Normal") : "Meta: >2.0%"}
+            {activeSnap?.sends_per_reach != null
+              ? activeSnap.sends_per_reach >= 2.0
+                ? "Contenido muy viral"
+                : "Normal"
+              : "Meta: >2.0%"}
           </span>
+        </div>
+      </div>
+
+      {/* Live Network Connections + Sync Bar */}
+      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Activity className="w-4 h-4 text-emerald-400" />
+              Conexiones de Medición y Publicaciones en Redes
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Sincroniza métricas reales desde tus redes conectadas o regístralas en 1 clic si la API de LinkedIn limita impresiones.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={syncing || !backendOnline}
+            onClick={() => void handleSyncNetworks()}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
+          >
+            {syncing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
+            <span>{syncing ? "Sincronizando..." : "Sincronizar Métricas Ahora"}</span>
+          </button>
+        </div>
+
+        {/* Network Readiness Grid */}
+        {channelConnections.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {channelConnections.map((conn) => (
+              <div
+                key={conn.channel}
+                className={`rounded-xl border p-3 text-xs space-y-1.5 ${
+                  conn.connected
+                    ? "border-emerald-500/30 bg-emerald-950/15"
+                    : "border-slate-800 bg-slate-950/60"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-white">{conn.channel}</span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                      conn.connected
+                        ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/30"
+                        : "bg-slate-800 text-slate-400 border border-slate-700"
+                    }`}
+                  >
+                    {conn.connected ? (
+                      <>
+                        <CheckCircle2 className="w-3 h-3" />
+                        Conectado
+                      </>
+                    ) : (
+                      "Pendiente"
+                    )}
+                  </span>
+                </div>
+                {conn.account_name && (
+                  <div className="text-[11px] font-medium text-cyan-300 truncate">
+                    {conn.account_name}
+                  </div>
+                )}
+                <p className="text-[11px] text-slate-400 leading-relaxed">{conn.note}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Sync warnings (e.g. LinkedIn 403 r_member_postAnalytics) */}
+        {syncWarnings.length > 0 && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-3.5 space-y-1.5">
+            <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              Aviso de permisos API al sincronizar
+            </div>
+            {syncWarnings.map((w, idx) => (
+              <p key={idx} className="text-xs text-amber-100/90 leading-relaxed">
+                {w}
+              </p>
+            ))}
+          </div>
+        )}
+
+        {/* Published Posts Table */}
+        <div className="space-y-2.5 pt-1">
+          <div className="text-xs font-semibold text-slate-300">
+            Publicaciones detectadas en redes ({publishedPosts.length})
+          </div>
+          {publishedPosts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-800 p-4 text-xs text-slate-500 text-center">
+              Aún no hay publicaciones registradas en el historial.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {publishedPosts.map((item) => {
+                const key = item.post_id ?? item.project_id;
+                const isEditing = editingPostKey === key;
+                return (
+                  <div
+                    key={key}
+                    className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-500/15 text-blue-300 border border-blue-400/30">
+                            {item.channel}
+                          </span>
+                          {item.asset_code && (
+                            <span className="text-[11px] font-mono text-cyan-300 font-semibold">
+                              {item.asset_code}
+                            </span>
+                          )}
+                          {item.published_at && (
+                            <span className="text-[11px] text-slate-500">
+                              {new Date(item.published_at).toLocaleDateString("es-ES", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              })}
+                            </span>
+                          )}
+                          {item.canonical_url && (
+                            <a
+                              href={item.canonical_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300 underline"
+                            >
+                              Ver post <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                        <div className="text-xs font-semibold text-white truncate">
+                          {item.title}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-4 text-xs">
+                        <div className="text-center">
+                          <div className="font-bold text-white">{item.view_count.toLocaleString()}</div>
+                          <div className="text-[10px] text-slate-500">Impresiones</div>
+                        </div>
+                        <div className="text-center">
+                          <div className="font-bold text-emerald-300">{item.likes.toLocaleString()}</div>
+                          <div className="text-[10px] text-slate-500">Likes</div>
+                        </div>
+                        <div className="text-center">
+                          <div className="font-bold text-cyan-300">{item.comments.toLocaleString()}</div>
+                          <div className="text-[10px] text-slate-500">Comentarios</div>
+                        </div>
+                        <div className="text-center">
+                          <div className="font-bold text-violet-300">{item.shares.toLocaleString()}</div>
+                          <div className="text-[10px] text-slate-500">Compartidos</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => (isEditing ? setEditingPostKey(null) : openManualEditor(item))}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400/50 text-slate-200 text-[11px] font-semibold transition"
+                        >
+                          <PenLine className="w-3 h-3 text-cyan-400" />
+                          <span>{isEditing ? "Cerrar" : item.has_metrics ? "Editar" : "Registrar Métricas"}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {isEditing && (
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-2.5 border-t border-slate-800 items-end">
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Impresiones / Vistas</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={manualViews}
+                            onChange={(e) => setManualViews(Number(e.target.value))}
+                            className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Likes / Reacciones</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={manualLikes}
+                            onChange={(e) => setManualLikes(Number(e.target.value))}
+                            className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Comentarios</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={manualComments}
+                            onChange={(e) => setManualComments(Number(e.target.value))}
+                            className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">Compartidos</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={manualShares}
+                            onChange={(e) => setManualShares(Number(e.target.value))}
+                            className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-white"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={savingManual}
+                          onClick={() => void handleSaveManualMetrics(item)}
+                          className="w-full py-1.5 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
+                        >
+                          {savingManual ? "Guardando..." : "Guardar"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 

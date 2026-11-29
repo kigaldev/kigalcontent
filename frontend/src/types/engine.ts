@@ -393,6 +393,46 @@ export interface AnalyticsOverview {
     verdict: string;
     observed_hold_rate: number;
   }>;
+  published_posts?: Array<{
+    post_id: string | null;
+    project_id: string;
+    asset_code: string;
+    title: string;
+    channel: string;
+    external_platform_id: string | null;
+    canonical_url: string | null;
+    published_at: string | null;
+    view_count: number;
+    likes: number;
+    comments: number;
+    shares: number;
+    hold_rate_3s: number | null;
+    completion_rate: number | null;
+    has_metrics: boolean;
+    metrics_source: string;
+  }>;
+  channel_connections?: Array<{
+    channel: string;
+    connected: boolean;
+    account_name: string;
+    auto_sync_supported: boolean;
+    note: string;
+  }>;
+}
+
+export interface AnalyticsSyncResponse {
+  ok: boolean;
+  synced_count: number;
+  synced: Array<{
+    post_id: string;
+    channel: string;
+    title: string;
+    views: number;
+    likes: number;
+    comments: number;
+    shares: number;
+  }>;
+  warnings: string[];
 }
 
 export interface N8nWorkflowTemplate {

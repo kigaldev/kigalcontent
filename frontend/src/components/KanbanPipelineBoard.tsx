@@ -1251,6 +1251,16 @@ export function KanbanPipelineBoard({
                               Radar
                             </span>
                           )}
+                          {(proj.current_state === "PUBLISHED_LIVE" ||
+                            proj.current_state === "AUDITED_CLOSED_LOOP") && (
+                            <span
+                              className="text-[9px] font-semibold px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-200 border border-emerald-400/35 flex items-center gap-1"
+                              title="Publicado oficialmente en redes"
+                            >
+                              <Check className="w-2.5 h-2.5 text-emerald-300" />
+                              Publicado
+                            </span>
+                          )}
                         </div>
                         <span
                           className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-200 border border-emerald-400/25"

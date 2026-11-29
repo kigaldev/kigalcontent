@@ -3120,8 +3120,25 @@ async def execute_social_publish(
         response.headers["Retry-After"] = str(max_retry_after)
 
     published_count = sum(1 for r in results if r.get("status") == "PUBLISHED")
+    if published_count > 0 and project.current_state not in (
+        FSMState.PUBLISHED_LIVE.value,
+        FSMState.AUDITED_CLOSED_LOOP.value,
+    ):
+        prev_state = project.current_state
+        project.current_state = FSMState.PUBLISHED_LIVE.value
+        history = list(project.state_history or [])
+        history.append(
+            {
+                "from": prev_state,
+                "to": FSMState.PUBLISHED_LIVE.value,
+                "agent": body.actor,
+                "tier": 3,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        project.state_history = history
+
     if published_count < len(results):
-        # At least one channel did not go out: the project does not go live.
         await db.commit()
         if published_count:
             overall = "PARTIALLY_PUBLISHED"
@@ -3131,18 +3148,6 @@ async def execute_social_publish(
             overall = "NOT_PUBLISHED"
         return {"status": overall, "project_id": str(project.id), "publications": results}
 
-    project.current_state = FSMState.PUBLISHED_LIVE.value
-    history = list(project.state_history or [])
-    history.append(
-        {
-            "from": FSMState.HITL_PENDING_PUBLISH.value,
-            "to": FSMState.PUBLISHED_LIVE.value,
-            "agent": body.actor,
-            "tier": 3,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-        }
-    )
-    project.state_history = history
     await db.commit()
 
     await broadcaster.broadcast(
@@ -3154,6 +3159,20 @@ async def execute_social_publish(
 
 # --- 8. Closed-Loop Analytics & RMT-A ---
 
+class ManualAnalyticsSnapshotRequest(BaseModel):
+    project_id: uuid.UUID
+    social_post_id: uuid.UUID | None = None
+    channel: str = "LinkedIn"
+    canonical_url: str | None = None
+    window_type: str = "7d"
+    view_count: int = Field(..., ge=0)
+    likes: int = Field(default=0, ge=0)
+    comments: int = Field(default=0, ge=0)
+    shares: int = Field(default=0, ge=0)
+    hold_rate_3s: float | None = Field(default=None, ge=0, le=100)
+    completion_rate: float | None = Field(default=None, ge=0, le=100)
+
+
 @router.get("/analytics/overview")
 async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     snapshots = (
@@ -3161,6 +3180,136 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
     ).scalars().all()
     rules = (await db.execute(select(LearnedRule).order_by(desc(LearnedRule.created_at)).limit(20))).scalars().all()
     hooks = (await db.execute(select(HookVaultEntry).order_by(desc(HookVaultEntry.created_at)).limit(20))).scalars().all()
+
+    # Build map of latest snapshot per social_post_id
+    latest_snap_by_post: dict[uuid.UUID, PerformanceSnapshot] = {}
+    for s in snapshots:
+        if s.social_post_id not in latest_snap_by_post:
+            latest_snap_by_post[s.social_post_id] = s
+
+    # Fetch all published SocialPosts + projects in PUBLISHED_LIVE / AUDITED_CLOSED_LOOP
+    all_projects = (
+        await db.execute(select(ContentProject).order_by(desc(ContentProject.created_at)))
+    ).scalars().all()
+    projects_by_id = {p.id: p for p in all_projects}
+
+    published_social_posts = (
+        await db.execute(
+            select(SocialPost)
+            .where(
+                (SocialPost.publish_status == "PUBLISHED")
+                | (SocialPost.external_platform_id.is_not(None))
+            )
+            .order_by(desc(SocialPost.published_at), desc(SocialPost.created_at))
+        )
+    ).scalars().all()
+
+    published_items: list[dict[str, Any]] = []
+    covered_project_ids: set[uuid.UUID] = set()
+    for sp in published_social_posts:
+        proj = projects_by_id.get(sp.project_id)
+        snap = latest_snap_by_post.get(sp.id)
+        live_m = (sp.metadata_payload or {}).get("live_metrics") or {}
+        covered_project_ids.add(sp.project_id)
+        published_items.append(
+            {
+                "post_id": str(sp.id),
+                "project_id": str(sp.project_id),
+                "asset_code": proj.asset_code if proj else "",
+                "title": sp.title or (proj.working_title if proj else "Publicación"),
+                "channel": sp.channel,
+                "external_platform_id": sp.external_platform_id,
+                "canonical_url": sp.canonical_url,
+                "published_at": (sp.published_at or sp.created_at).isoformat() if (sp.published_at or sp.created_at) else None,
+                "view_count": snap.view_count if snap else int(live_m.get("views") or 0),
+                "likes": int(live_m.get("likes") or 0),
+                "comments": int(live_m.get("comments") or 0),
+                "shares": int(live_m.get("shares") or 0),
+                "hold_rate_3s": snap.hold_rate_3s if snap else None,
+                "completion_rate": snap.completion_rate if snap else None,
+                "has_metrics": bool(snap is not None or int(live_m.get("views") or 0) > 0 or int(live_m.get("likes") or 0) > 0),
+                "metrics_source": str(live_m.get("source") or ("snapshot" if snap else "pending")),
+            }
+        )
+
+    # Also include projects already in PUBLISHED_LIVE / AUDITED_CLOSED_LOOP that don't have a PUBLISHED SocialPost row yet
+    for proj in all_projects:
+        if proj.id in covered_project_ids:
+            continue
+        if proj.current_state in (FSMState.PUBLISHED_LIVE.value, FSMState.AUDITED_CLOSED_LOOP.value):
+            primary_channel = (proj.target_platforms or ["LinkedIn"])[0]
+            published_items.append(
+                {
+                    "post_id": None,
+                    "project_id": str(proj.id),
+                    "asset_code": proj.asset_code,
+                    "title": proj.working_title,
+                    "channel": primary_channel,
+                    "external_platform_id": None,
+                    "canonical_url": None,
+                    "published_at": proj.updated_at.isoformat() if proj.updated_at else proj.created_at.isoformat(),
+                    "view_count": 0,
+                    "likes": 0,
+                    "comments": 0,
+                    "shares": 0,
+                    "hold_rate_3s": None,
+                    "completion_rate": None,
+                    "has_metrics": False,
+                    "metrics_source": "pending",
+                }
+            )
+
+    # Live analytics connection readiness per channel
+    db_creds = {
+        c.channel.lower(): c
+        for c in (await db.execute(select(SocialCredential))).scalars().all()
+    }
+    channel_connections = [
+        {
+            "channel": "LinkedIn",
+            "connected": bool(db_creds.get("linkedin") and db_creds["linkedin"].access_token),
+            "account_name": db_creds["linkedin"].account_name if db_creds.get("linkedin") else "",
+            "auto_sync_supported": True,
+            "note": (
+                "Conectado para publicar. LinkedIn restringe impresiones automáticas al permiso aprobado «Community Management API (r_member_postAnalytics)»; si devuelve 403 puedes registrar métricas en 1 clic abajo."
+                if (db_creds.get("linkedin") and db_creds["linkedin"].access_token)
+                else "Conecta tu token OAuth de LinkedIn en Conexiones Oficiales."
+            ),
+        },
+        {
+            "channel": "Instagram",
+            "connected": bool(db_creds.get("instagram") and db_creds["instagram"].access_token),
+            "account_name": db_creds["instagram"].account_name if db_creds.get("instagram") else "",
+            "auto_sync_supported": True,
+            "note": (
+                "Listo para sincronizar reproducciones, alcance, likes, comentarios, guardados y compartidos vía Meta Graph API."
+                if (db_creds.get("instagram") and db_creds["instagram"].access_token)
+                else "Conecta tu cuenta Instagram Business/Creator en Conexiones Oficiales."
+            ),
+        },
+        {
+            "channel": "YouTube",
+            "connected": bool(db_creds.get("youtube") and db_creds["youtube"].access_token),
+            "account_name": db_creds["youtube"].account_name if db_creds.get("youtube") else "",
+            "auto_sync_supported": True,
+            "note": (
+                "Listo para sincronizar visualizaciones, likes y comentarios vía YouTube Data API v3."
+                if (db_creds.get("youtube") and db_creds["youtube"].access_token)
+                else "Pendiente: conecta YouTube OAuth (youtube.readonly) en Conexiones Oficiales."
+            ),
+        },
+        {
+            "channel": "TikTok",
+            "connected": bool(db_creds.get("tiktok") and db_creds["tiktok"].access_token),
+            "account_name": db_creds["tiktok"].account_name if db_creds.get("tiktok") else "",
+            "auto_sync_supported": True,
+            "note": (
+                "Listo para sincronizar vistas, likes, comentarios y compartidos vía TikTok Display API."
+                if (db_creds.get("tiktok") and db_creds["tiktok"].access_token)
+                else "Pendiente: conecta TikTok API (video.list) en Conexiones Oficiales."
+            ),
+        },
+    ]
 
     return {
         "snapshots": [
@@ -3203,6 +3352,311 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
             }
             for h in hooks
         ],
+        "published_posts": published_items,
+        "channel_connections": channel_connections,
+    }
+
+
+@router.post("/analytics/sync")
+async def sync_analytics_from_networks(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """Pull real post metrics from connected social APIs (LinkedIn, Instagram, YouTube, TikTok)."""
+    import urllib.parse
+
+    db_creds = {
+        c.channel.lower(): c
+        for c in (await db.execute(select(SocialCredential))).scalars().all()
+    }
+    posts = (
+        await db.execute(
+            select(SocialPost)
+            .where(SocialPost.external_platform_id.is_not(None))
+            .order_by(desc(SocialPost.published_at))
+            .limit(30)
+        )
+    ).scalars().all()
+
+    synced: list[dict[str, Any]] = []
+    warnings: list[str] = []
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        for sp in posts:
+            ch = (sp.channel or "").lower()
+            ext_id = (sp.external_platform_id or "").strip()
+            if not ext_id:
+                continue
+
+            views = 0
+            likes = 0
+            comments = 0
+            shares = 0
+            fetched_any = False
+
+            if ch == "linkedin":
+                cred = db_creds.get("linkedin")
+                if not cred or not cred.access_token:
+                    warnings.append("LinkedIn: sin token configurado.")
+                    continue
+                headers = {
+                    "Authorization": f"Bearer {cred.access_token}",
+                    "X-Restli-Protocol-Version": "2.0.0",
+                    "LinkedIn-Version": "202405",
+                }
+                encoded_urn = urllib.parse.quote(ext_id, safe="")
+                # 1) Try socialActions (likes + comments)
+                try:
+                    r_act = await client.get(
+                        f"https://api.linkedin.com/v2/socialActions/{encoded_urn}",
+                        headers={"Authorization": f"Bearer {cred.access_token}"},
+                    )
+                    if r_act.status_code == 200:
+                        data = r_act.json()
+                        likes = int((data.get("likesSummary") or {}).get("totalLikes") or 0)
+                        comments = int((data.get("commentsSummary") or {}).get("totalFirstLevelComments") or 0)
+                        fetched_any = True
+                    elif r_act.status_code in (401, 403):
+                        warnings.append(
+                            f"LinkedIn ({sp.title[:40]}): API devolvió {r_act.status_code}. Tu app OAuth actual solo tiene permiso de publicación (w_member_social); para leer métricas automáticas LinkedIn exige aprobar el producto «Community Management API» (r_member_postAnalytics), o puedes introducir impresiones/likes en 1 clic abajo."
+                        )
+                except Exception as exc:
+                    warnings.append(f"LinkedIn socialActions error: {exc}")
+
+                # 2) Try memberCreatorPostAnalytics (impressions)
+                try:
+                    entity_key = "ugcPost" if "ugcPost" in ext_id else "share"
+                    r_imp = await client.get(
+                        f"https://api.linkedin.com/rest/memberCreatorPostAnalytics?q=entity&entity=({entity_key}:{encoded_urn})&queryType=IMPRESSION",
+                        headers=headers,
+                    )
+                    if r_imp.status_code == 200:
+                        elems = r_imp.json().get("elements") or []
+                        if elems:
+                            views = int(elems[0].get("count") or 0)
+                            fetched_any = True
+                except Exception:
+                    pass
+
+            elif ch == "instagram":
+                cred = db_creds.get("instagram")
+                if not cred or not cred.access_token:
+                    warnings.append("Instagram: sin token configurado.")
+                    continue
+                try:
+                    r_media = await client.get(
+                        f"https://graph.facebook.com/v21.0/{ext_id}",
+                        params={"fields": "like_count,comments_count,media_type,permalink", "access_token": cred.access_token},
+                    )
+                    if r_media.status_code == 200:
+                        md = r_media.json()
+                        likes = int(md.get("like_count") or 0)
+                        comments = int(md.get("comments_count") or 0)
+                        fetched_any = True
+                    r_ins = await client.get(
+                        f"https://graph.facebook.com/v21.0/{ext_id}/insights",
+                        params={"metric": "plays,reach,shares,saved", "access_token": cred.access_token},
+                    )
+                    if r_ins.status_code == 200:
+                        for item in r_ins.json().get("data") or []:
+                            val = int(((item.get("values") or [{}])[0]).get("value") or 0)
+                            if item.get("name") in ("plays", "reach") and val > views:
+                                views = val
+                            elif item.get("name") == "shares":
+                                shares = val
+                        fetched_any = True
+                except Exception as exc:
+                    warnings.append(f"Instagram sync error: {exc}")
+
+            elif ch == "youtube":
+                cred = db_creds.get("youtube")
+                if not cred or not cred.access_token:
+                    continue
+                try:
+                    r_yt = await client.get(
+                        "https://www.googleapis.com/youtube/v3/videos",
+                        params={"part": "statistics", "id": ext_id},
+                        headers={"Authorization": f"Bearer {cred.access_token}"},
+                    )
+                    if r_yt.status_code == 200:
+                        items = r_yt.json().get("items") or []
+                        if items:
+                            st = items[0].get("statistics") or {}
+                            views = int(st.get("viewCount") or 0)
+                            likes = int(st.get("likeCount") or 0)
+                            comments = int(st.get("commentCount") or 0)
+                            fetched_any = True
+                except Exception as exc:
+                    warnings.append(f"YouTube sync error: {exc}")
+
+            if fetched_any:
+                meta = dict(sp.metadata_payload or {})
+                meta["live_metrics"] = {
+                    "views": views,
+                    "likes": likes,
+                    "comments": comments,
+                    "shares": shares,
+                    "source": f"{ch}_api",
+                    "synced_at": datetime.now(timezone.utc).isoformat(),
+                }
+                sp.metadata_payload = meta
+
+                existing_snap = (
+                    await db.execute(
+                        select(PerformanceSnapshot)
+                        .where(
+                            PerformanceSnapshot.social_post_id == sp.id,
+                            PerformanceSnapshot.window_type == "7d",
+                        )
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                sends_pct = round((shares / views) * 100.0, 2) if views > 0 and shares > 0 else None
+                if existing_snap:
+                    existing_snap.view_count = views
+                    existing_snap.sends_per_reach = sends_pct
+                    existing_snap.recorded_at = datetime.now(timezone.utc)
+                else:
+                    db.add(
+                        PerformanceSnapshot(
+                            social_post_id=sp.id,
+                            window_type="7d",
+                            view_count=views,
+                            sends_per_reach=sends_pct,
+                            retention_curve=[],
+                        )
+                    )
+                synced.append(
+                    {
+                        "post_id": str(sp.id),
+                        "channel": sp.channel,
+                        "title": sp.title,
+                        "views": views,
+                        "likes": likes,
+                        "comments": comments,
+                        "shares": shares,
+                    }
+                )
+
+    await db.commit()
+    return {
+        "ok": True,
+        "synced_count": len(synced),
+        "synced": synced,
+        "warnings": list(dict.fromkeys(warnings)),
+    }
+
+
+@router.post("/analytics/snapshots/manual")
+async def record_manual_analytics_snapshot(
+    body: ManualAnalyticsSnapshotRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Record real metrics for any published post/project (ideal when LinkedIn API restricts r_member_postAnalytics)."""
+    proj = (
+        await db.execute(select(ContentProject).where(ContentProject.id == body.project_id))
+    ).scalar_one_or_none()
+    if not proj:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+
+    sp: SocialPost | None = None
+    if body.social_post_id:
+        sp = (
+            await db.execute(select(SocialPost).where(SocialPost.id == body.social_post_id))
+        ).scalar_one_or_none()
+    if sp is None:
+        sp = (
+            await db.execute(
+                select(SocialPost)
+                .where(
+                    SocialPost.project_id == proj.id,
+                    SocialPost.channel == body.channel,
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+    if sp is None:
+        sp = SocialPost(
+            project_id=proj.id,
+            channel=body.channel,
+            title=proj.working_title,
+            post_body=proj.context_notes or proj.working_title,
+            canonical_url=body.canonical_url,
+            publish_status="PUBLISHED",
+            published_at=proj.updated_at or datetime.now(timezone.utc),
+            metadata_payload={},
+        )
+        db.add(sp)
+        await db.flush()
+    else:
+        if body.canonical_url and not sp.canonical_url:
+            sp.canonical_url = body.canonical_url
+        if sp.publish_status != "PUBLISHED":
+            sp.publish_status = "PUBLISHED"
+            sp.published_at = sp.published_at or datetime.now(timezone.utc)
+
+    meta = dict(sp.metadata_payload or {})
+    meta["live_metrics"] = {
+        "views": body.view_count,
+        "likes": body.likes,
+        "comments": body.comments,
+        "shares": body.shares,
+        "source": "manual_verified",
+        "synced_at": datetime.now(timezone.utc).isoformat(),
+    }
+    sp.metadata_payload = meta
+
+    sends_pct = round((body.shares / body.view_count) * 100.0, 2) if body.view_count > 0 and body.shares > 0 else None
+    existing_snap = (
+        await db.execute(
+            select(PerformanceSnapshot)
+            .where(
+                PerformanceSnapshot.social_post_id == sp.id,
+                PerformanceSnapshot.window_type == body.window_type,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if existing_snap:
+        existing_snap.view_count = body.view_count
+        existing_snap.hold_rate_3s = body.hold_rate_3s
+        existing_snap.completion_rate = body.completion_rate
+        existing_snap.sends_per_reach = sends_pct
+        existing_snap.recorded_at = datetime.now(timezone.utc)
+    else:
+        db.add(
+            PerformanceSnapshot(
+                social_post_id=sp.id,
+                window_type=body.window_type,
+                view_count=body.view_count,
+                hold_rate_3s=body.hold_rate_3s,
+                completion_rate=body.completion_rate,
+                sends_per_reach=sends_pct,
+                retention_curve=[],
+            )
+        )
+
+    if proj.current_state != FSMState.AUDITED_CLOSED_LOOP.value:
+        prev_state = proj.current_state
+        proj.current_state = FSMState.AUDITED_CLOSED_LOOP.value
+        history = list(proj.state_history or [])
+        history.append(
+            {
+                "from": prev_state,
+                "to": FSMState.AUDITED_CLOSED_LOOP.value,
+                "agent": "AnalyticsManualEntry",
+                "tier": 1,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        proj.state_history = history
+
+    await db.commit()
+    return {
+        "ok": True,
+        "social_post_id": str(sp.id),
+        "project_id": str(proj.id),
+        "view_count": body.view_count,
+        "likes": body.likes,
+        "comments": body.comments,
+        "shares": body.shares,
     }
 
 

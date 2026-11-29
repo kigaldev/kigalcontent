@@ -603,6 +603,37 @@ export const apiClient = {
 
   getAnalyticsOverview: () => requestJson<AnalyticsOverview>("/analytics/overview"),
 
+  syncAnalytics: () =>
+    requestJson<import("@/types/engine").AnalyticsSyncResponse>("/analytics/sync", {
+      method: "POST",
+    }),
+
+  recordManualAnalyticsSnapshot: (payload: {
+    project_id: string;
+    social_post_id?: string | null;
+    channel: string;
+    canonical_url?: string | null;
+    window_type?: "24h" | "7d" | "30d";
+    view_count: number;
+    likes: number;
+    comments: number;
+    shares: number;
+    hold_rate_3s?: number | null;
+    completion_rate?: number | null;
+  }) =>
+    requestJson<{
+      ok: boolean;
+      social_post_id: string;
+      project_id: string;
+      view_count: number;
+      likes: number;
+      comments: number;
+      shares: number;
+    }>("/analytics/snapshots/manual", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   calculateWatchTimeShare: (payload: {
     variant_a: { impressions: number; ctr_pct: number; avd_seconds: number };
     variant_b: { impressions: number; ctr_pct: number; avd_seconds: number };
