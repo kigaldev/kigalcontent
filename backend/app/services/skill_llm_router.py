@@ -1576,6 +1576,26 @@ class HybridLLMRouter:
                 continue
             if cleaned.lower().rstrip(" 👇.") == clean_title.lower().rstrip(" 👇."):
                 continue
+            # Skip opening line if it mainly echoes the cover title words
+            title_words = {w for w in re.findall(r"[a-záéíóúñ]{4,}", clean_title.lower())}
+            line_words = {w for w in re.findall(r"[a-záéíóúñ]{4,}", cleaned.lower())}
+            if title_words and len(title_words & line_words) >= max(2, int(len(title_words) * 0.65)) and len(cleaned) < 120:
+                continue
+
+            # Expand colon + comma-separated enumerations (e.g. "está en el resto: A, B, C y D.")
+            if ":" in cleaned:
+                after_colon = cleaned.split(":", 1)[1].strip().rstrip(".")
+                comma_items = [
+                    c.strip()
+                    for c in re.split(r",\s+|\s+y\s+(?=(?:con\s+)?qu[eé]|cu[aá]n|c[oó]mo|si\s|a\s+nombre|d[oó]nde)", after_colon, flags=re.IGNORECASE)
+                    if len(c.strip()) >= 14
+                ]
+                if len(comma_items) >= 3:
+                    for item_txt in comma_items:
+                        cap = item_txt[0].upper() + item_txt[1:]
+                        candidate_points.append(cap)
+                    continue
+
             if len(raw_lines) < needed_middle and len(cleaned) > 130:
                 sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if len(s.strip()) >= 18]
                 candidate_points.extend(sents)
@@ -1837,6 +1857,15 @@ class HybridLLMRouter:
             target_slides=max(3, target_slides) if eff_mode == "carousel_plan" else 3,
         )
 
+        def _default_slide_objective(role_code: str, slide_num: int, total: int) -> str:
+            if role_code == "HOOK_COVER":
+                return "Portada: captar la atención en 1 segundo y lograr que deslicen"
+            if role_code == "CTA":
+                return "Cierre: conseguir que comenten o te escriban por mensaje privado"
+            if role_code == "PROOF":
+                return "Prueba / Resumen: reforzar confianza antes del cierre"
+            return f"Idea #{max(1, slide_num - 1)}: explicar un punto clave de forma directa y fácil"
+
         # Build deterministic baseline slides first (used if offline or if LLM omits/duplicates slides)
         det_slides: list[dict[str, Any]] = []
         if eff_mode == "single":
@@ -1856,6 +1885,7 @@ class HybridLLMRouter:
                 {
                     "slide_number": 1,
                     "role": "HOOK_COVER",
+                    "objective": "Captar la atención en el feed y acompañar la idea principal del post",
                     "headline": cover_hl,
                     "subtext": first_sub,
                     "prompt": single_prompt,
@@ -1866,8 +1896,9 @@ class HybridLLMRouter:
                 {
                     "slide_number": 1,
                     "role": "HOOK_COVER",
+                    "objective": _default_slide_objective("HOOK_COVER", 1, target_slides),
                     "headline": cover_hl,
-                    "subtext": "Desliza para ver el desglose paso a paso →",
+                    "subtext": "Desliza para ver cada punto paso a paso →",
                     "prompt": self.build_provider_visual_prompt(
                         headline=cover_hl,
                         subtext="Portada magnética de alto contraste",
@@ -1887,6 +1918,7 @@ class HybridLLMRouter:
                     {
                         "slide_number": idx,
                         "role": role_label,
+                        "objective": _default_slide_objective(role_label, idx, target_slides),
                         "headline": m_hl,
                         "subtext": m_sub,
                         "prompt": self.build_provider_visual_prompt(
@@ -1903,15 +1935,18 @@ class HybridLLMRouter:
                     }
                 )
             cta_hl = "Siguiente paso: aplícalo hoy"
-            kw_m = re.search(r"[\"«']([A-ZÁÉÍÓÚÑ0-9]{3,16})[\"»']", f"{cta_text} {body or ''}")
+            kw_m = re.search(r"(?:escr[íi]beme|comenta)\s+([A-ZÁÉÍÓÚÑ0-9]{3,18})", f"{cta_text} {body or ''}", flags=re.IGNORECASE)
+            if not kw_m:
+                kw_m = re.search(r"[\"«']([A-ZÁÉÍÓÚÑ0-9]{3,16})[\"»']", f"{cta_text} {body or ''}")
             if kw_m:
-                cta_hl = f"Comenta «{kw_m.group(1)}» o escríbeme por DM"
-            elif "dm" in cta_text.lower():
-                cta_hl = "Escríbeme por DM para implementarlo"
+                cta_hl = f"Escríbeme «{kw_m.group(1).upper()}» por privado"
+            elif "dm" in cta_text.lower() or "privado" in cta_text.lower():
+                cta_hl = "Escríbeme por privado y te lo paso"
             det_slides.append(
                 {
                     "slide_number": target_slides,
                     "role": "CTA",
+                    "objective": _default_slide_objective("CTA", target_slides, target_slides),
                     "headline": cta_hl,
                     "subtext": cta_text,
                     "prompt": self.build_provider_visual_prompt(
@@ -1948,7 +1983,7 @@ class HybridLLMRouter:
             f"Devuelve EXCLUSIVAMENTE JSON válido con esta estructura exacta:\n"
             '{"prompt": "...", "negative_prompt": "blurry, deformed, watermark, gibberish text, cluttered, neon slop, stock photo cliché", '
             '"headline_suggestion": "...", "visual_notes": "...", '
-            '"slides": [{"slide_number": 1, "role": "HOOK_COVER", "headline": "...", "subtext": "...", "prompt": "..."}]}'
+            '"slides": [{"slide_number": 1, "role": "HOOK_COVER", "objective": "Objetivo claro en español sencillo", "headline": "Título corto visible en la slide", "subtext": "Frase breve de apoyo visible en la slide", "prompt": "..."}]}'
         )
 
         parsed, provider_used = await self._invoke_json(
@@ -1990,10 +2025,12 @@ class HybridLLMRouter:
                     if prov == "z_image":
                         s_prompt = self._enforce_zimage_clean_prompt(s_prompt, framing_en)
                     seen_prompts.add(norm_p)
+                    s_obj = str(item.get("objective") or fallback_item.get("objective") or "").strip()[:140]
                     built_llm_slides.append(
                         {
                             "slide_number": idx + 1,
                             "role": expected_role,
+                            "objective": s_obj,
                             "headline": s_hl,
                             "subtext": s_sub,
                             "prompt": s_prompt,

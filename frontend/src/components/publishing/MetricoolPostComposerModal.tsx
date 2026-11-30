@@ -42,6 +42,7 @@ import { copyPreservingLineBreaks } from "@/lib/unicodeFormat";
 import { runLocalPreflight } from "@/lib/utils";
 import { useEngineStore } from "@/store/useEngineStore";
 import { RichTextToolbar } from "@/components/RichTextToolbar";
+import { CarouselAndImageSimpleStudio } from "@/components/publishing/CarouselAndImageSimpleStudio";
 import {
   AstryxBadge,
   AstryxButton,
@@ -1299,8 +1300,8 @@ export function MetricoolPostComposerModal({
               {/* Channel Multi-Select Toggles */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-300">
-                    Canales de destino
+                  <span className="text-xs font-bold text-white">
+                    Paso 1 · ¿Dónde vas a publicar?
                   </span>
                   {!editingPost && (
                     <AstryxSwitch
@@ -1369,13 +1370,20 @@ export function MetricoolPostComposerModal({
                 </div>
               )}
 
+              {/* Step 2: Text Content */}
+              <div className="pt-2 border-t border-slate-800/80">
+                <span className="text-xs font-bold text-white block">
+                  Paso 2 · ¿Qué quieres contar? (Texto del post)
+                </span>
+              </div>
+
               {/* Title / Hook Input */}
               <label className="block space-y-1 text-xs text-slate-300">
                 <div className="flex items-center justify-between">
                   <span>
                     {activeEditorChannel === "YouTube"
-                      ? "Título en YouTube (<60 caracteres)"
-                      : "Título / Gancho inicial (Hook)"}
+                      ? "Título del vídeo (<60 letras)"
+                      : "Frase principal / Título de la publicación"}
                   </span>
                   <span className="font-mono text-[11px] text-cyan-300">
                     {currentEditorValues.title.length} chars
@@ -1484,9 +1492,9 @@ export function MetricoolPostComposerModal({
               )}
 
               {/* Visual Mode Pills */}
-              <div className="space-y-2">
-                <span className="text-xs font-semibold text-slate-300 block">
-                  Formato visual adjunto
+              <div className="space-y-3 pt-2 border-t border-slate-800/80">
+                <span className="text-xs font-bold text-white block">
+                  Paso 3 · ¿Qué imágenes o vídeo lleva tu post?
                 </span>
                 <div className="flex flex-wrap gap-2">
                   {VISUAL_MODES.map((vm) => {
@@ -1510,513 +1518,46 @@ export function MetricoolPostComposerModal({
                   })}
                 </div>
 
-                {visualMode === "CAROUSEL" && (
-                  <div className="rounded-xl border border-cyan-500/25 bg-cyan-950/15 p-3 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-bold text-cyan-200 block">
-                          Imágenes del Carrusel ({carouselUrls.length} slides)
-                        </span>
-                        <span className="text-[11px] text-slate-400">
-                          Sube tus imágenes desde el PC (se convierten a JPEG para Instagram) o pega URLs.
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={uploadingMedia}
-                        onClick={() => carouselFileInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
-                      >
-                        {uploadingMedia ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Upload className="h-3.5 w-3.5" />
-                        )}
-                        <span>{uploadingMedia ? "Subiendo..." : "Subir Imágenes"}</span>
-                      </button>
-                      <input
-                        ref={carouselFileInputRef}
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        className="hidden"
-                        onChange={(e) => {
-                          void handleUploadImageFiles(e.target.files, "carousel_add");
-                          e.target.value = "";
-                        }}
-                      />
-                      <input
-                        ref={replaceSlideInputRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          if (replacingSlideIdx !== null) {
-                            void handleUploadImageFiles(
-                              e.target.files,
-                              "carousel_replace",
-                              replacingSlideIdx
-                            );
-                          }
-                          setReplacingSlideIdx(null);
-                          e.target.value = "";
-                        }}
-                      />
-                    </div>
-
-                    {carouselUrls.length > 0 && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {carouselUrls.map((url, idx) => (
-                          <div
-                            key={`${url}-${idx}`}
-                            className="rounded-lg border border-slate-700 bg-slate-950/90 overflow-hidden flex flex-col"
-                          >
-                            <div className="relative aspect-[4/5] bg-slate-900 flex items-center justify-center overflow-hidden">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={url}
-                                alt={`Slide ${idx + 1}`}
-                                className="h-full w-full object-cover"
-                              />
-                              <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/85 text-[10px] font-mono font-bold text-cyan-300 border border-cyan-500/40">
-                                #{idx + 1}
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between gap-1 p-1.5 bg-slate-950 border-t border-slate-800">
-                              <div className="flex items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  disabled={idx === 0}
-                                  onClick={() => handleMoveSlide(idx, -1)}
-                                  title="Mover a la izquierda"
-                                  className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30"
-                                >
-                                  <ArrowLeft className="h-3 w-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={idx === carouselUrls.length - 1}
-                                  onClick={() => handleMoveSlide(idx, 1)}
-                                  title="Mover a la derecha"
-                                  className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30"
-                                >
-                                  <ArrowRight className="h-3 w-3" />
-                                </button>
-                              </div>
-                              <div className="flex items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setReplacingSlideIdx(idx);
-                                    replaceSlideInputRef.current?.click();
-                                  }}
-                                  title="Cambiar esta imagen"
-                                  className="p-1 rounded text-cyan-300 hover:bg-cyan-500/20"
-                                >
-                                  <Upload className="h-3 w-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveSlide(idx)}
-                                  title="Quitar slide"
-                                  className="p-1 rounded text-rose-400 hover:bg-rose-500/20"
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="flex gap-2">
-                      <input
-                        type="url"
-                        value={newSlideUrl}
-                        onChange={(e) => setNewSlideUrl(e.target.value)}
-                        placeholder="O pega URL de una imagen (.jpg) y pulsa Añadir"
-                        className="flex-1 rounded-lg border border-[var(--kc-border)] bg-[var(--kc-canvas)] px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-400"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleAddSlideByUrl}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400/60 text-xs font-semibold text-slate-200 transition"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>Añadir</span>
-                      </button>
-                    </div>
-
-                    {/* AI Image Generation + Skills Director inside Carousel Editor */}
-                    <div className="rounded-lg border border-violet-500/30 bg-violet-950/20 p-3 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="space-y-1">
-                          <span className="text-[11px] font-bold text-violet-200 flex items-center gap-1.5">
-                            <Sparkles className="h-3.5 w-3.5 text-violet-300" />
-                            Director Visual IA + Skills (Z-Image GPU 0 € / Gemini)
-                          </span>
-                          <span className="inline-flex items-center rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-0.5 text-[10px] font-mono text-violet-200">
-                            Skills activas: canvas-design · design-taste · carousel-builder · prompt-engineer
-                          </span>
-                        </div>
-                        <select
-                          value={aiImageProvider}
-                          onChange={(e) =>
-                            setAiImageProvider(
-                              e.target.value as
-                                | "z_image"
-                                | "nano_banana"
-                                | "gpt_images"
-                                | "svg_local"
-                            )
-                          }
-                          className="rounded-md border border-violet-400/30 bg-slate-950 px-2 py-1 text-[11px] text-violet-100 focus:outline-none focus:border-violet-400"
-                        >
-                          <option value="z_image">⚡ Z-Image GPU Local (0 €)</option>
-                          <option value="nano_banana">🍌 Gemini Nano Banana</option>
-                          <option value="gpt_images">🎨 GPT Images</option>
-                          <option value="svg_local">📊 Infografía Local</option>
-                        </select>
-                      </div>
-
-                      {promptDirectorMeta && (
-                        <p className="text-[11px] text-violet-200/90 bg-slate-950/60 border border-violet-500/25 rounded-md px-2.5 py-1.5 leading-snug">
-                          <span className="font-mono font-semibold text-cyan-300">
-                            [{promptDirectorMeta.engine_used}]
-                          </span>{" "}
-                          {promptDirectorMeta.visual_notes}
-                        </p>
-                      )}
-
-                      <textarea
-                        rows={2}
-                        value={aiImagePrompt}
-                        onChange={(e) => setAiImagePrompt(e.target.value)}
-                        placeholder="Idea visual opcional o pulsa «🧠 Preparar Prompt» para que el Agente + Skills redacte el prompt técnico ideal antes de generar..."
-                        className="w-full rounded-lg border border-violet-500/25 bg-slate-950/80 px-2.5 py-2 text-xs leading-relaxed text-slate-100 focus:outline-none focus:border-violet-400"
-                      />
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={
-                            preparingAiPrompt ||
-                            generatingAiImage ||
-                            planningCarouselAi ||
-                            batchSlideProgress !== null ||
-                            !backendOnline
-                          }
-                          onClick={() => void handlePrepareAiPrompt("carousel")}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 disabled:opacity-50 text-violet-100 font-semibold text-xs transition"
-                        >
-                          {preparingAiPrompt ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : null}
-                          <span>
-                            {preparingAiPrompt
-                              ? "Preparando..."
-                              : "🧠 Preparar Prompt (IA + Skills)"}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={
-                            generatingAiImage ||
-                            preparingAiPrompt ||
-                            planningCarouselAi ||
-                            batchSlideProgress !== null ||
-                            !backendOnline
-                          }
-                          onClick={() => void handleGenerateAiVisual("carousel")}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
-                        >
-                          {generatingAiImage ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : null}
-                          <span>
-                            {generatingAiImage
-                              ? "Generando..."
-                              : "✨ Generar Slide"}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={
-                            planningCarouselAi ||
-                            generatingAiImage ||
-                            preparingAiPrompt ||
-                            batchSlideProgress !== null ||
-                            !backendOnline
-                          }
-                          onClick={() => void handlePlanCarouselWithAi()}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-50 text-cyan-100 font-semibold text-xs transition ml-auto"
-                        >
-                          {planningCarouselAi ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : null}
-                          <span>
-                            {planningCarouselAi
-                              ? "Planificando..."
-                              : "🗂️ Planificar Carrusel con IA"}
-                          </span>
-                        </button>
-                      </div>
-
-                      {/* Planned Carousel Slide-by-Slide List */}
-                      {plannedSlides.length > 0 && (
-                        <div className="rounded-lg border border-cyan-500/30 bg-slate-950/85 p-2.5 space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setShowPlannedSlides((v) => !v)}
-                              className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-200 hover:text-white transition"
-                            >
-                              {showPlannedSlides ? (
-                                <ChevronUp className="h-3.5 w-3.5 text-cyan-400" />
-                              ) : (
-                                <ChevronDown className="h-3.5 w-3.5 text-cyan-400" />
-                              )}
-                              <span>
-                                🗂️ Planificar Slides con IA + Skills ({plannedSlides.length} slides)
-                              </span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={
-                                batchSlideProgress !== null ||
-                                generatingSlideNum !== null ||
-                                generatingAiImage ||
-                                !backendOnline
-                              }
-                              onClick={() => void handleGenerateAllPlannedSlides()}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
-                            >
-                              {batchSlideProgress ? (
-                                <>
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  <span>
-                                    Generando slide {batchSlideProgress.current} de{" "}
-                                    {batchSlideProgress.total}...
-                                  </span>
-                                </>
-                              ) : (
-                                <span>
-                                  🚀 Generar Todas las Slides ({plannedSlides.length})
-                                </span>
-                              )}
-                            </button>
-                          </div>
-
-                          {showPlannedSlides && (
-                            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                              {plannedSlides.map((slide) => {
-                                const isThisSlideGenerating =
-                                  generatingSlideNum === slide.slide_number;
-                                return (
-                                  <div
-                                    key={slide.slide_number}
-                                    className="rounded-md border border-slate-800 bg-slate-900/90 p-2 space-y-1.5"
-                                  >
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <div className="flex items-center gap-1.5 min-w-0">
-                                        <span className="shrink-0 rounded bg-cyan-500/20 border border-cyan-500/40 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-300">
-                                          #{slide.slide_number} {slide.role}
-                                        </span>
-                                        <span className="text-xs font-bold text-white truncate">
-                                          {slide.headline}
-                                        </span>
-                                      </div>
-                                      <button
-                                        type="button"
-                                        disabled={
-                                          isThisSlideGenerating ||
-                                          batchSlideProgress !== null ||
-                                          generatingAiImage ||
-                                          !backendOnline
-                                        }
-                                        onClick={() =>
-                                          void handleGeneratePlannedSlide(slide)
-                                        }
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-500/25 hover:bg-violet-500/40 border border-violet-400/40 disabled:opacity-50 text-[11px] font-bold text-violet-100 transition shrink-0"
-                                      >
-                                        {isThisSlideGenerating ? (
-                                          <Loader2 className="h-3 w-3 animate-spin" />
-                                        ) : null}
-                                        <span>
-                                          {isThisSlideGenerating
-                                            ? `Generando #${slide.slide_number}...`
-                                            : `✨ Generar #${slide.slide_number}`}
-                                        </span>
-                                      </button>
-                                    </div>
-                                    {slide.subtext && (
-                                      <p className="text-[11px] text-slate-400 leading-snug">
-                                        {slide.subtext}
-                                      </p>
-                                    )}
-                                    <textarea
-                                      rows={2}
-                                      value={slide.prompt}
-                                      onChange={(e) =>
-                                        updatePlannedSlidePrompt(
-                                          slide.slide_number,
-                                          e.target.value
-                                        )
-                                      }
-                                      className="w-full rounded border border-slate-700/80 bg-slate-950 px-2 py-1 text-[11px] leading-snug text-slate-200 focus:outline-none focus:border-violet-400"
-                                    />
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                {(visualMode === "CAROUSEL" || visualMode === "IMAGE_INFOGRAPHIC") && (
+                  <CarouselAndImageSimpleStudio
+                    mode={visualMode}
+                    channel={activeEditorChannel}
+                    postTitle={currentEditorValues.title || masterTitle}
+                    postBody={currentEditorValues.post_body || masterBody}
+                    authorName={creatorProfile?.name || "Kike Gallego"}
+                    authorHandle={
+                      connectedChannels?.Instagram?.account_name || "@kikegallego_"
+                    }
+                    backendOnline={backendOnline}
+                    carouselUrls={carouselUrls}
+                    setCarouselUrls={setCarouselUrls}
+                    mediaUrl={mediaUrl}
+                    setMediaUrl={setMediaUrl}
+                    onPreviewSlideSelect={(idx) => setPreviewSlideIdx(idx)}
+                    showToast={showToast}
+                  />
                 )}
 
-                {visualMode !== "NONE" && visualMode !== "CAROUSEL" && (
-                  <div className="space-y-2">
-                    <div className="flex gap-2">
-                      <input
-                        type="url"
-                        value={mediaUrl}
-                        onChange={(e) => setMediaUrl(e.target.value)}
-                        placeholder="URL de imagen, PDF o video 9:16 (o sube una imagen desde tu PC)"
-                        className="flex-1 rounded-lg border border-[var(--kc-border)] bg-[var(--kc-canvas)] px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-400"
-                      />
-                      {visualMode === "IMAGE_INFOGRAPHIC" && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={uploadingMedia}
-                            onClick={() => singleFileInputRef.current?.click()}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition shrink-0"
-                          >
-                            {uploadingMedia ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Upload className="h-3.5 w-3.5" />
-                            )}
-                            <span>{mediaUrl ? "Cambiar" : "Subir"}</span>
-                          </button>
-                          <input
-                            ref={singleFileInputRef}
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={(e) => {
-                              void handleUploadImageFiles(e.target.files, "single");
-                              e.target.value = "";
-                            }}
-                          />
-                        </>
-                      )}
-                    </div>
-
-                    {visualMode === "IMAGE_INFOGRAPHIC" && (
-                      <div className="rounded-lg border border-violet-500/30 bg-violet-950/20 p-3 space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="space-y-1">
-                            <span className="text-[11px] font-bold text-violet-200 flex items-center gap-1.5">
-                              <Sparkles className="h-3.5 w-3.5 text-violet-300" />
-                              Director Visual IA + Skills (Z-Image GPU 0 € / Gemini)
-                            </span>
-                            <span className="inline-flex items-center rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-0.5 text-[10px] font-mono text-violet-200">
-                              Skills activas: canvas-design · design-taste · carousel-builder · prompt-engineer
-                            </span>
-                          </div>
-                          <select
-                            value={aiImageProvider}
-                            onChange={(e) =>
-                              setAiImageProvider(
-                                e.target.value as
-                                  | "z_image"
-                                  | "nano_banana"
-                                  | "gpt_images"
-                                  | "svg_local"
-                              )
-                            }
-                            className="rounded-md border border-violet-400/30 bg-slate-950 px-2 py-1 text-[11px] text-violet-100 focus:outline-none focus:border-violet-400"
-                          >
-                            <option value="z_image">⚡ Z-Image GPU Local (0 €)</option>
-                            <option value="nano_banana">🍌 Gemini Nano Banana</option>
-                            <option value="gpt_images">🎨 GPT Images</option>
-                            <option value="svg_local">📊 Infografía Local</option>
-                          </select>
-                        </div>
-
-                        {promptDirectorMeta && (
-                          <p className="text-[11px] text-violet-200/90 bg-slate-950/60 border border-violet-500/25 rounded-md px-2.5 py-1.5 leading-snug">
-                            <span className="font-mono font-semibold text-cyan-300">
-                              [{promptDirectorMeta.engine_used}]
-                            </span>{" "}
-                            {promptDirectorMeta.visual_notes}
-                          </p>
-                        )}
-
-                        <textarea
-                          rows={2}
-                          value={aiImagePrompt}
-                          onChange={(e) => setAiImagePrompt(e.target.value)}
-                          placeholder="Describe tu idea o pulsa «🧠 Preparar Prompt» para que IA + Skills diseñen el prompt óptimo..."
-                          className="w-full rounded-lg border border-violet-500/25 bg-slate-950/80 px-2.5 py-2 text-xs leading-relaxed text-slate-100 focus:outline-none focus:border-violet-400"
-                        />
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={
-                              preparingAiPrompt ||
-                              generatingAiImage ||
-                              !backendOnline
-                            }
-                            onClick={() => void handlePrepareAiPrompt("single")}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 disabled:opacity-50 text-violet-100 font-semibold text-xs transition"
-                          >
-                            {preparingAiPrompt ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : null}
-                            <span>
-                              {preparingAiPrompt
-                                ? "Preparando..."
-                                : "🧠 Preparar Prompt (IA + Skills)"}
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={
-                              generatingAiImage ||
-                              preparingAiPrompt ||
-                              !backendOnline
-                            }
-                            onClick={() => void handleGenerateAiVisual("single")}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
-                          >
-                            {generatingAiImage ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : null}
-                            <span>
-                              {generatingAiImage
-                                ? "Generando..."
-                                : "✨ Generar con IA"}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                {(visualMode === "CAROUSEL_PDF" || visualMode === "VIDEO_9_16") && (
+                  <input
+                    type="url"
+                    value={mediaUrl}
+                    onChange={(e) => setMediaUrl(e.target.value)}
+                    placeholder={
+                      visualMode === "VIDEO_9_16"
+                        ? "Pega aquí el enlace del vídeo vertical (.mp4)"
+                        : "Pega aquí el enlace del documento PDF"
+                    }
+                    className="w-full rounded-lg border border-[var(--kc-border)] bg-[var(--kc-canvas)] px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-400"
+                  />
                 )}
               </div>
 
               {/* Bottom Scheduling Bar */}
               <div className="rounded-xl border border-[var(--kc-border)] bg-[var(--kc-surface)] p-3.5 space-y-3">
+                <span className="text-xs font-bold text-white block">
+                  Paso 4 · ¿Cuándo quieres publicarlo?
+                </span>
                 <div className="flex flex-wrap gap-1.5">
                   {(
                     [

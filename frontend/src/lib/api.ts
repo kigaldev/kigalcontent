@@ -445,6 +445,7 @@ export const apiClient = {
       slides: Array<{
         slide_number: number;
         role: string;
+        objective?: string;
         headline: string;
         subtext: string;
         prompt: string;
