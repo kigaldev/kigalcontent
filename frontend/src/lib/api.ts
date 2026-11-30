@@ -725,6 +725,22 @@ export const apiClient = {
       method: "DELETE",
     }),
 
+  uploadPublishingMedia: (payload: {
+    filename: string;
+    content_type: string;
+    data_base64: string;
+  }) =>
+    requestJson<{
+      id: string;
+      filename: string;
+      content_type: string;
+      size_bytes: number;
+      url: string;
+    }>("/publishing/media/upload", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   getBestTimes: (channel: string, timezone = "Europe/Madrid") =>
     requestJson<BestTimeHeatmapResponse>(
       `/publishing/best-times?channel=${encodeURIComponent(channel)}&timezone=${encodeURIComponent(timezone)}`

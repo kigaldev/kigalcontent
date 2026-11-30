@@ -3,6 +3,8 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   Calendar,
   Check,
   CheckCircle2,
@@ -11,10 +13,15 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
+  Images,
+  Loader2,
   Monitor,
+  Plus,
   Send,
   Smartphone,
   Sparkles,
+  Trash2,
+  Upload,
   X,
   Zap,
 } from "lucide-react";
@@ -54,6 +61,7 @@ export type ComposerPublishMode =
 
 export type ComposerVisualMode =
   | "NONE"
+  | "CAROUSEL"
   | "CAROUSEL_PDF"
   | "IMAGE_INFOGRAPHIC"
   | "VIDEO_9_16";
@@ -90,8 +98,9 @@ const VISUAL_MODES: Array<{
   icon: typeof FileText;
 }> = [
   { id: "NONE", label: "Solo Texto", icon: FileText },
+  { id: "CAROUSEL", label: "Carrusel Imágenes", icon: Images },
+  { id: "IMAGE_INFOGRAPHIC", label: "Imagen Única", icon: ImageIcon },
   { id: "CAROUSEL_PDF", label: "Carrusel PDF", icon: FileText },
-  { id: "IMAGE_INFOGRAPHIC", label: "Imagen / Infografía", icon: ImageIcon },
   { id: "VIDEO_9_16", label: "Video 9:16", icon: Film },
 ];
 
@@ -102,6 +111,9 @@ interface ChannelOverrideDraft {
 }
 
 function normalizeVisualMode(raw: unknown): ComposerVisualMode {
+  if (raw === "CAROUSEL" || raw === "CAROUSEL_ALBUM") {
+    return "CAROUSEL";
+  }
   if (
     raw === "NONE" ||
     raw === "CAROUSEL_PDF" ||
@@ -110,7 +122,52 @@ function normalizeVisualMode(raw: unknown): ComposerVisualMode {
   ) {
     return raw;
   }
+  if (raw === "IMAGE") {
+    return "IMAGE_INFOGRAPHIC";
+  }
   return "NONE";
+}
+
+async function convertImageFileToJpegBase64(file: File): Promise<{
+  filename: string;
+  content_type: string;
+  data_base64: string;
+}> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error(`No se pudo leer la imagen ${file.name}`));
+      el.src = objectUrl;
+    });
+
+    const maxDim = 1440;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("El navegador no soporta conversión de imagen.");
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    const stem = file.name.replace(/\.[^.]+$/, "") || "slide";
+    return {
+      filename: `${stem}.jpg`,
+      content_type: "image/jpeg",
+      data_base64: dataUrl,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 function parseHashtagsInput(raw: string): string[] {
@@ -167,6 +224,14 @@ export function MetricoolPostComposerModal({
   const [hashtagsRaw, setHashtagsRaw] = useState("");
   const [visualMode, setVisualMode] = useState<ComposerVisualMode>("NONE");
   const [mediaUrl, setMediaUrl] = useState("");
+  const [carouselUrls, setCarouselUrls] = useState<string[]>([]);
+  const [newSlideUrl, setNewSlideUrl] = useState("");
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
+  const singleFileInputRef = useRef<HTMLInputElement | null>(null);
+  const carouselFileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceSlideInputRef = useRef<HTMLInputElement | null>(null);
+  const [replacingSlideIdx, setReplacingSlideIdx] = useState<number | null>(null);
 
   const [publishMode, setPublishMode] =
     useState<ComposerPublishMode>("SCHEDULED");
@@ -264,13 +329,25 @@ export function MetricoolPostComposerModal({
       setHashtagsRaw((editingPost.hashtags ?? []).join(" "));
 
       const meta = editingPost.metadata_payload ?? {};
-      setVisualMode(normalizeVisualMode(meta.visual_mode));
+      const existingCarousel = Array.isArray(meta.media_urls)
+        ? meta.media_urls.filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+        : Array.isArray(meta.carousel_media_urls)
+        ? meta.carousel_media_urls.filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+        : [];
+      setVisualMode(
+        existingCarousel.length >= 2
+          ? "CAROUSEL"
+          : normalizeVisualMode(meta.visual_mode)
+      );
+      setCarouselUrls(existingCarousel);
+      setPreviewSlideIdx(0);
+      setNewSlideUrl("");
       setMediaUrl(
-        typeof meta.visual_asset_url === "string"
-          ? meta.visual_asset_url
-          : typeof meta.media_url === "string"
+        typeof meta.media_url === "string" && meta.media_url.trim()
           ? meta.media_url
-          : ""
+          : typeof meta.visual_asset_url === "string"
+          ? meta.visual_asset_url
+          : existingCarousel[0] ?? ""
       );
 
       const statusUpper = (editingPost.publish_status ?? "").toUpperCase();
@@ -320,6 +397,9 @@ export function MetricoolPostComposerModal({
       setHashtagsRaw("");
       setVisualMode("NONE");
       setMediaUrl("");
+      setCarouselUrls([]);
+      setNewSlideUrl("");
+      setPreviewSlideIdx(0);
 
       setPublishMode(initialPublishMode ?? "SCHEDULED");
       setAutoPublish(
@@ -517,6 +597,77 @@ export function MetricoolPostComposerModal({
     }
   };
 
+  const handleUploadImageFiles = async (
+    files: FileList | null,
+    mode: "single" | "carousel_add" | "carousel_replace",
+    replaceIdx?: number
+  ) => {
+    if (!files || files.length === 0) return;
+    if (!backendOnline) {
+      showToast("error", "Backend sin conexión: no se pueden subir imágenes.");
+      return;
+    }
+    setUploadingMedia(true);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of Array.from(files)) {
+        const converted = await convertImageFileToJpegBase64(file);
+        const res = await apiClient.uploadPublishingMedia(converted);
+        if (res.url) {
+          uploadedUrls.push(res.url);
+        }
+      }
+      if (uploadedUrls.length === 0) return;
+
+      if (mode === "single") {
+        setMediaUrl(uploadedUrls[0]);
+        if (visualMode === "NONE") setVisualMode("IMAGE_INFOGRAPHIC");
+        showToast("success", "✅ Imagen subida y optimizada en JPEG para redes.");
+      } else if (mode === "carousel_replace" && replaceIdx !== undefined) {
+        setCarouselUrls((prev) =>
+          prev.map((u, i) => (i === replaceIdx ? uploadedUrls[0] : u))
+        );
+        showToast("success", `✅ Slide #${replaceIdx + 1} reemplazada.`);
+      } else {
+        setCarouselUrls((prev) => [...prev, ...uploadedUrls]);
+        if (visualMode !== "CAROUSEL") setVisualMode("CAROUSEL");
+        showToast(
+          "success",
+          `✅ ${uploadedUrls.length} imagen(es) añadida(s) al carrusel.`
+        );
+      }
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Error subiendo imágenes"
+      );
+    } finally {
+      setUploadingMedia(false);
+    }
+  };
+
+  const handleMoveSlide = (idx: number, dir: -1 | 1) => {
+    setCarouselUrls((prev) => {
+      const target = idx + dir;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      [next[idx], next[target]] = [next[target], next[idx]];
+      return next;
+    });
+  };
+
+  const handleRemoveSlide = (idx: number) => {
+    setCarouselUrls((prev) => prev.filter((_, i) => i !== idx));
+    setPreviewSlideIdx((cur) => Math.max(0, cur - 1));
+  };
+
+  const handleAddSlideByUrl = () => {
+    const clean = newSlideUrl.trim();
+    if (!clean) return;
+    setCarouselUrls((prev) => [...prev, clean]);
+    setNewSlideUrl("");
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -551,6 +702,10 @@ export function MetricoolPostComposerModal({
       }
 
       if (editingPost) {
+        const cleanMediaUrl =
+          visualMode === "CAROUSEL"
+            ? carouselUrls[0] || mediaUrl.trim() || null
+            : mediaUrl.trim() || null;
         await apiClient.updateSocialPost(editingPost.id, {
           title: currentEditorValues.title.trim() || null,
           post_body: currentEditorValues.post_body,
@@ -561,7 +716,9 @@ export function MetricoolPostComposerModal({
           metadata_payload: {
             ...(editingPost.metadata_payload ?? {}),
             visual_mode: visualMode,
-            visual_asset_url: mediaUrl.trim() || undefined,
+            media_url: cleanMediaUrl,
+            visual_asset_url: cleanMediaUrl || undefined,
+            media_urls: visualMode === "CAROUSEL" ? carouselUrls : [],
           },
         });
 
@@ -945,14 +1102,185 @@ export function MetricoolPostComposerModal({
                   })}
                 </div>
 
-                {visualMode !== "NONE" && (
-                  <input
-                    type="url"
-                    value={mediaUrl}
-                    onChange={(e) => setMediaUrl(e.target.value)}
-                    placeholder="URL de imagen, PDF o video 9:16 (opcional)"
-                    className="w-full rounded-lg border border-[var(--kc-border)] bg-[var(--kc-canvas)] px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-400"
-                  />
+                {visualMode === "CAROUSEL" && (
+                  <div className="rounded-xl border border-cyan-500/25 bg-cyan-950/15 p-3 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-bold text-cyan-200 block">
+                          Imágenes del Carrusel ({carouselUrls.length} slides)
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          Sube tus imágenes desde el PC (se convierten a JPEG para Instagram) o pega URLs.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={uploadingMedia}
+                        onClick={() => carouselFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
+                      >
+                        {uploadingMedia ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" />
+                        )}
+                        <span>{uploadingMedia ? "Subiendo..." : "Subir Imágenes"}</span>
+                      </button>
+                      <input
+                        ref={carouselFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleUploadImageFiles(e.target.files, "carousel_add");
+                          e.target.value = "";
+                        }}
+                      />
+                      <input
+                        ref={replaceSlideInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          if (replacingSlideIdx !== null) {
+                            void handleUploadImageFiles(
+                              e.target.files,
+                              "carousel_replace",
+                              replacingSlideIdx
+                            );
+                          }
+                          setReplacingSlideIdx(null);
+                          e.target.value = "";
+                        }}
+                      />
+                    </div>
+
+                    {carouselUrls.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {carouselUrls.map((url, idx) => (
+                          <div
+                            key={`${url}-${idx}`}
+                            className="rounded-lg border border-slate-700 bg-slate-950/90 overflow-hidden flex flex-col"
+                          >
+                            <div className="relative aspect-[4/5] bg-slate-900 flex items-center justify-center overflow-hidden">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={url}
+                                alt={`Slide ${idx + 1}`}
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/85 text-[10px] font-mono font-bold text-cyan-300 border border-cyan-500/40">
+                                #{idx + 1}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-1 p-1.5 bg-slate-950 border-t border-slate-800">
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveSlide(idx, -1)}
+                                  title="Mover a la izquierda"
+                                  className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30"
+                                >
+                                  <ArrowLeft className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === carouselUrls.length - 1}
+                                  onClick={() => handleMoveSlide(idx, 1)}
+                                  title="Mover a la derecha"
+                                  className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30"
+                                >
+                                  <ArrowRight className="h-3 w-3" />
+                                </button>
+                              </div>
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReplacingSlideIdx(idx);
+                                    replaceSlideInputRef.current?.click();
+                                  }}
+                                  title="Cambiar esta imagen"
+                                  className="p-1 rounded text-cyan-300 hover:bg-cyan-500/20"
+                                >
+                                  <Upload className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveSlide(idx)}
+                                  title="Quitar slide"
+                                  className="p-1 rounded text-rose-400 hover:bg-rose-500/20"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex gap-2">
+                      <input
+                        type="url"
+                        value={newSlideUrl}
+                        onChange={(e) => setNewSlideUrl(e.target.value)}
+                        placeholder="O pega URL de una imagen (.jpg) y pulsa Añadir"
+                        className="flex-1 rounded-lg border border-[var(--kc-border)] bg-[var(--kc-canvas)] px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddSlideByUrl}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400/60 text-xs font-semibold text-slate-200 transition"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Añadir</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {visualMode !== "NONE" && visualMode !== "CAROUSEL" && (
+                  <div className="space-y-2">
+                    <div className="flex gap-2">
+                      <input
+                        type="url"
+                        value={mediaUrl}
+                        onChange={(e) => setMediaUrl(e.target.value)}
+                        placeholder="URL de imagen, PDF o video 9:16 (o sube una imagen desde tu PC)"
+                        className="flex-1 rounded-lg border border-[var(--kc-border)] bg-[var(--kc-canvas)] px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-400"
+                      />
+                      {visualMode === "IMAGE_INFOGRAPHIC" && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={uploadingMedia}
+                            onClick={() => singleFileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition shrink-0"
+                          >
+                            {uploadingMedia ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="h-3.5 w-3.5" />
+                            )}
+                            <span>{mediaUrl ? "Cambiar" : "Subir"}</span>
+                          </button>
+                          <input
+                            ref={singleFileInputRef}
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              void handleUploadImageFiles(e.target.files, "single");
+                              e.target.value = "";
+                            }}
+                          />
+                        </>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -1209,7 +1537,45 @@ export function MetricoolPostComposerModal({
                   {/* Attached Visual Mode Badge & Media Preview */}
                   {visualMode !== "NONE" && (
                     <div className="space-y-2">
-                      {mediaUrl.trim() && visualMode === "IMAGE_INFOGRAPHIC" ? (
+                      {visualMode === "CAROUSEL" && carouselUrls.length > 0 ? (
+                        <div className="relative overflow-hidden rounded-lg border border-slate-700 bg-[#020306] flex justify-center">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={carouselUrls[Math.min(previewSlideIdx, carouselUrls.length - 1)]}
+                            alt={`Slide ${previewSlideIdx + 1}`}
+                            className="max-h-56 w-auto object-contain"
+                          />
+                          <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-slate-950/85 text-[10px] font-mono text-white border border-white/15">
+                            {Math.min(previewSlideIdx + 1, carouselUrls.length)} / {carouselUrls.length}
+                          </span>
+                          {carouselUrls.length > 1 && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewSlideIdx((i) =>
+                                    i <= 0 ? carouselUrls.length - 1 : i - 1
+                                  )
+                                }
+                                className="absolute left-2 top-1/2 -translate-y-1/2 p-1 rounded-full bg-slate-950/80 text-white hover:bg-cyan-500 hover:text-slate-950 transition"
+                              >
+                                <ArrowLeft className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPreviewSlideIdx((i) =>
+                                    i >= carouselUrls.length - 1 ? 0 : i + 1
+                                  )
+                                }
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full bg-slate-950/80 text-white hover:bg-cyan-500 hover:text-slate-950 transition"
+                              >
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      ) : mediaUrl.trim() && visualMode === "IMAGE_INFOGRAPHIC" ? (
                         <div className="overflow-hidden rounded-lg border border-slate-700 bg-[#020306] flex justify-center">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
@@ -1221,7 +1587,9 @@ export function MetricoolPostComposerModal({
                       ) : (
                         <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 px-3 py-2.5 text-[11px] text-sky-200 flex items-center justify-between">
                           <span>
-                            {visualMode === "CAROUSEL_PDF"
+                            {visualMode === "CAROUSEL"
+                              ? "🖼️ Carrusel de imágenes (sube tus slides arriba)"
+                              : visualMode === "CAROUSEL_PDF"
                               ? "📄 Documento adjunto: Carrusel PDF"
                               : visualMode === "IMAGE_INFOGRAPHIC"
                               ? "🖼️ Imagen / Infografía adjunta"

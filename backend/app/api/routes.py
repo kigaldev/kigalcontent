@@ -38,6 +38,7 @@ from app.models.entities import (
     Idea,
     LearnedRule,
     PerformanceSnapshot,
+    PublishingMediaAsset,
     Script,
     SocialCredential,
     SocialPost,
@@ -5791,6 +5792,94 @@ async def trigger_publishing_scheduler_tick(
     """Manually trigger one scheduler pass to dispatch due scheduled posts."""
     results = await run_due_scheduled_posts(db)
     return {"processed_count": len(results), "results": results}
+
+
+class PublishingMediaUploadRequest(BaseModel):
+    filename: str = Field(default="slide.jpg", max_length=200)
+    content_type: str = Field(default="image/jpeg", max_length=100)
+    data_base64: str = Field(..., min_length=16)
+
+
+@router.post("/publishing/media/upload")
+async def upload_publishing_media(
+    body: PublishingMediaUploadRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Persist an uploaded image/carousel slide in DB and return a public HTTPS URL for Instagram/LinkedIn."""
+    import base64
+
+    raw_b64 = body.data_base64.strip()
+    if "," in raw_b64 and raw_b64.lower().startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+
+    try:
+        decoded = base64.b64decode(raw_b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Imagen base64 inválida.")
+
+    if len(decoded) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="La imagen supera el límite de 8 MB.")
+
+    ct = (body.content_type or "image/jpeg").lower().strip()
+    ext = "jpg"
+    if "png" in ct:
+        ext = "png"
+    elif "webp" in ct:
+        ext = "webp"
+    elif "mp4" in ct:
+        ext = "mp4"
+
+    asset = PublishingMediaAsset(
+        filename=body.filename or f"slide.{ext}",
+        content_type=ct,
+        data_b64=raw_b64,
+        size_bytes=len(decoded),
+    )
+    db.add(asset)
+    await db.commit()
+    await db.refresh(asset)
+
+    # Build public URL respecting Railway reverse proxy HTTPS header
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    public_url = f"{proto}://{host}/api/v1/publishing/media/{asset.id}.{ext}"
+
+    return {
+        "id": str(asset.id),
+        "filename": asset.filename,
+        "content_type": asset.content_type,
+        "size_bytes": asset.size_bytes,
+        "url": public_url,
+    }
+
+
+@router.get("/publishing/media/{asset_filename}")
+async def serve_publishing_media(
+    asset_filename: str,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Serve persisted publishing images over public HTTPS (used by Instagram Graph API & previews)."""
+    import base64
+
+    stem = asset_filename.split(".", 1)[0]
+    try:
+        asset_uuid = uuid.UUID(stem)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Recurso multimedia no encontrado.")
+
+    asset = (
+        await db.execute(select(PublishingMediaAsset).where(PublishingMediaAsset.id == asset_uuid))
+    ).scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Recurso multimedia no encontrado.")
+
+    raw_bytes = base64.b64decode(asset.data_b64)
+    return Response(
+        content=raw_bytes,
+        media_type=asset.content_type or "image/jpeg",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 

@@ -12,6 +12,7 @@ import {
   Flame,
   Globe,
   List as ListIcon,
+  Pencil,
   Plus,
   RefreshCw,
   Repeat,
@@ -573,6 +574,18 @@ export function MetricoolCalendarView({
 
         {/* Quick hover/focus actions (kept sibling to card button, never nested) */}
         <div className="absolute top-1.5 right-1.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenComposer({ editingPost: post });
+            }}
+            title="Editar textos e imágenes"
+            aria-label={`Editar publicación de ${post.channel}`}
+            className="rounded p-1 bg-slate-900/90 border border-slate-700 text-slate-300 hover:text-emerald-300 hover:border-emerald-500/50 transition"
+          >
+            <Pencil className="h-3 w-3" />
+          </button>
           <button
             type="button"
             onClick={(e) => handleCopyPost(post, e)}

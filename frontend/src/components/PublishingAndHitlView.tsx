@@ -803,7 +803,7 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-xs font-semibold text-cyan-200 transition"
                                 >
                                   <CalendarPlus className="w-3.5 h-3.5" />
-                                  <span>📅 Programar en Planificador</span>
+                                  <span>✏️ Editar Texto, Imágenes y Fecha</span>
                                 </button>
                                 <button
                                   type="button"
