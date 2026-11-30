@@ -7,6 +7,8 @@ import {
   Briefcase,
   Calculator,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   FileText,
   Film,
@@ -261,6 +263,12 @@ export function KanbanPipelineBoard({
     } finally {
       setDeletingId(null);
     }
+  };
+
+  const MAX_COMPACT_COLUMN_ITEMS = 2;
+  const [expandedColumns, setExpandedColumns] = useState<Record<string, boolean>>({});
+  const toggleColumnExpanded = (state: string) => {
+    setExpandedColumns((prev) => ({ ...prev, [state]: !prev[state] }));
   };
 
   const liveIce = useMemo(
@@ -1152,13 +1160,20 @@ export function KanbanPipelineBoard({
       )}
 
       {/* Kanban Board Columns (8 Progressive Phases) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
         {FSM_COLUMNS.map((col) => {
           const items = filteredProjects.filter((p) => p.current_state === col.state);
+          const hasOverflow = items.length > MAX_COMPACT_COLUMN_ITEMS;
+          const isExpanded = Boolean(expandedColumns[col.state]);
+          const visibleItems =
+            !hasOverflow || isExpanded
+              ? items
+              : items.slice(0, MAX_COMPACT_COLUMN_ITEMS);
+          const hiddenCount = items.length - visibleItems.length;
           return (
             <section
               key={col.state}
-              className={`glass-column rounded-2xl p-3.5 flex flex-col min-h-[260px] transition-colors ${COLUMN_ACCENT_STYLES[col.state] ?? ""}`}
+              className={`glass-column rounded-2xl p-3.5 flex flex-col min-h-[220px] transition-colors ${COLUMN_ACCENT_STYLES[col.state] ?? ""}`}
             >
               <header className="flex items-center justify-between pb-2.5 mb-3 border-b border-white/10">
                 <div className="min-w-0">
@@ -1174,9 +1189,29 @@ export function KanbanPipelineBoard({
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-white/[0.06] text-slate-200 border border-white/10">
-                    {items.length}
-                  </span>
+                  {hasOverflow ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleColumnExpanded(col.state)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-400/35 transition"
+                      title={
+                        isExpanded
+                          ? "Compactar columna (mostrar solo 2)"
+                          : `Desplegar los ${items.length} elementos`
+                      }
+                    >
+                      <span>{items.length}</span>
+                      {isExpanded ? (
+                        <ChevronUp className="w-3 h-3" />
+                      ) : (
+                        <ChevronDown className="w-3 h-3" />
+                      )}
+                    </button>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-white/[0.06] text-slate-200 border border-white/10">
+                      {items.length}
+                    </span>
+                  )}
                 </div>
               </header>
 
@@ -1187,7 +1222,7 @@ export function KanbanPipelineBoard({
                   </div>
                 )}
 
-                {items.map((proj) => {
+                {visibleItems.map((proj) => {
                   const isSelected = proj.id === selectedProjectId;
                   const next = NEXT_STATE_MAP[proj.current_state];
                   const isRadar =
@@ -1393,6 +1428,28 @@ export function KanbanPipelineBoard({
                     </article>
                   );
                 })}
+
+                {hasOverflow && (
+                  <button
+                    type="button"
+                    onClick={() => toggleColumnExpanded(col.state)}
+                    className="w-full py-2 px-3 rounded-xl border border-cyan-400/25 bg-cyan-500/[0.08] hover:bg-cyan-500/15 text-cyan-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+                  >
+                    {isExpanded ? (
+                      <>
+                        <ChevronUp className="w-3.5 h-3.5" />
+                        <span>Compactar (mostrar solo {MAX_COMPACT_COLUMN_ITEMS})</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-3.5 h-3.5" />
+                        <span>
+                          Ver {hiddenCount} {hiddenCount === 1 ? "más" : "más"} ({items.length} en total)
+                        </span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </section>
           );
