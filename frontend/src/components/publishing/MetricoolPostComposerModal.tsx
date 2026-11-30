@@ -170,6 +170,43 @@ async function convertImageFileToJpegBase64(file: File): Promise<{
   }
 }
 
+async function convertDataUrlToJpegBase64(
+  sourceUrl: string,
+  filename = "ai-slide.jpg"
+): Promise<{
+  filename: string;
+  content_type: string;
+  data_base64: string;
+}> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.crossOrigin = "anonymous";
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("No se pudo rasterizar la imagen generada."));
+    el.src = sourceUrl;
+  });
+
+  const maxDim = 1440;
+  const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+  const width = Math.max(1, Math.round((img.width || 1080) * scale));
+  const height = Math.max(1, Math.round((img.height || 1350) * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("El navegador no soporta conversión a JPEG.");
+  ctx.fillStyle = "#0b1120";
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+
+  return {
+    filename,
+    content_type: "image/jpeg",
+    data_base64: canvas.toDataURL("image/jpeg", 0.92),
+  };
+}
+
 function parseHashtagsInput(raw: string): string[] {
   return raw
     .split(/[\s,]+/)
@@ -227,6 +264,11 @@ export function MetricoolPostComposerModal({
   const [carouselUrls, setCarouselUrls] = useState<string[]>([]);
   const [newSlideUrl, setNewSlideUrl] = useState("");
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [generatingAiImage, setGeneratingAiImage] = useState(false);
+  const [aiImageProvider, setAiImageProvider] = useState<
+    "z_image" | "nano_banana" | "gpt_images" | "svg_local"
+  >("z_image");
+  const [aiImagePrompt, setAiImagePrompt] = useState("");
   const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
   const singleFileInputRef = useRef<HTMLInputElement | null>(null);
   const carouselFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -666,6 +708,75 @@ export function MetricoolPostComposerModal({
     if (!clean) return;
     setCarouselUrls((prev) => [...prev, clean]);
     setNewSlideUrl("");
+  };
+
+  const handleGenerateAiVisual = async (target: "carousel" | "single") => {
+    if (!backendOnline) {
+      showToast("error", "Backend sin conexión: no se puede generar la imagen con IA.");
+      return;
+    }
+    setGeneratingAiImage(true);
+    try {
+      const titleText =
+        currentEditorValues.title.trim() ||
+        masterTitle.trim() ||
+        "Publicación en redes";
+      const bodyText =
+        currentEditorValues.post_body.trim() ||
+        masterBody.trim() ||
+        titleText;
+
+      const gen = await apiClient.generateSocialVisual({
+        title: titleText,
+        body: bodyText,
+        visual_type: aiImageProvider === "svg_local" ? "INFOGRAPHIC" : "IMAGE",
+        provider: aiImageProvider,
+        prompt: aiImagePrompt.trim() || undefined,
+        author_name: creatorProfile?.name || "Kike Gallego",
+        width: 1024,
+        height: 1280,
+      });
+
+      let finalUrl = gen.image_url;
+      // Persist generated data URI as a public HTTPS .jpg so Instagram Graph API accepts it
+      if (finalUrl.startsWith("data:")) {
+        try {
+          const jpegPayload = await convertDataUrlToJpegBase64(
+            finalUrl,
+            `ai-${aiImageProvider}-${Date.now()}.jpg`
+          );
+          const uploaded = await apiClient.uploadPublishingMedia(jpegPayload);
+          if (uploaded.url) {
+            finalUrl = uploaded.url;
+          }
+        } catch {
+          // Keep original data URI if rasterization fails
+        }
+      }
+
+      if (target === "carousel") {
+        setCarouselUrls((prev) => [...prev, finalUrl]);
+        setPreviewSlideIdx(carouselUrls.length);
+        showToast(
+          "success",
+          `✨ Slide generada con ${gen.provider || aiImageProvider} y añadida al carrusel.`
+        );
+      } else {
+        setMediaUrl(finalUrl);
+        if (visualMode === "NONE") setVisualMode("IMAGE_INFOGRAPHIC");
+        showToast(
+          "success",
+          `✨ Imagen generada con ${gen.provider || aiImageProvider} y adjuntada.`
+        );
+      }
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Error generando imagen con IA"
+      );
+    } finally {
+      setGeneratingAiImage(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1239,6 +1350,56 @@ export function MetricoolPostComposerModal({
                         <span>Añadir</span>
                       </button>
                     </div>
+
+                    {/* AI Image Generation inside Carousel Editor */}
+                    <div className="rounded-lg border border-violet-500/30 bg-violet-950/20 p-2.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-violet-200 flex items-center gap-1.5">
+                          <Sparkles className="h-3.5 w-3.5 text-violet-300" />
+                          Generar slide con IA (Z-Image GPU 0 € / Gemini)
+                        </span>
+                        <select
+                          value={aiImageProvider}
+                          onChange={(e) =>
+                            setAiImageProvider(
+                              e.target.value as
+                                | "z_image"
+                                | "nano_banana"
+                                | "gpt_images"
+                                | "svg_local"
+                            )
+                          }
+                          className="rounded-md border border-violet-400/30 bg-slate-950 px-2 py-1 text-[11px] text-violet-100 focus:outline-none focus:border-violet-400"
+                        >
+                          <option value="z_image">⚡ Z-Image GPU Local (0 €)</option>
+                          <option value="nano_banana">🍌 Gemini Nano Banana</option>
+                          <option value="gpt_images">🎨 GPT Images</option>
+                          <option value="svg_local">📊 Infografía Local</option>
+                        </select>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={aiImagePrompt}
+                          onChange={(e) => setAiImagePrompt(e.target.value)}
+                          placeholder="Idea visual para esta slide (opcional: si lo dejas vacío usa tu título y copy)"
+                          className="flex-1 rounded-lg border border-violet-500/25 bg-slate-950/80 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-400"
+                        />
+                        <button
+                          type="button"
+                          disabled={generatingAiImage || !backendOnline}
+                          onClick={() => void handleGenerateAiVisual("carousel")}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition shrink-0"
+                        >
+                          {generatingAiImage ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5" />
+                          )}
+                          <span>{generatingAiImage ? "Generando..." : "Generar Slide"}</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -1280,6 +1441,57 @@ export function MetricoolPostComposerModal({
                         </>
                       )}
                     </div>
+
+                    {visualMode === "IMAGE_INFOGRAPHIC" && (
+                      <div className="rounded-lg border border-violet-500/30 bg-violet-950/20 p-2.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-violet-200 flex items-center gap-1.5">
+                            <Sparkles className="h-3.5 w-3.5 text-violet-300" />
+                            Generar imagen con IA (Z-Image GPU 0 € / Gemini)
+                          </span>
+                          <select
+                            value={aiImageProvider}
+                            onChange={(e) =>
+                              setAiImageProvider(
+                                e.target.value as
+                                  | "z_image"
+                                  | "nano_banana"
+                                  | "gpt_images"
+                                  | "svg_local"
+                              )
+                            }
+                            className="rounded-md border border-violet-400/30 bg-slate-950 px-2 py-1 text-[11px] text-violet-100 focus:outline-none focus:border-violet-400"
+                          >
+                            <option value="z_image">⚡ Z-Image GPU Local (0 €)</option>
+                            <option value="nano_banana">🍌 Gemini Nano Banana</option>
+                            <option value="gpt_images">🎨 GPT Images</option>
+                            <option value="svg_local">📊 Infografía Local</option>
+                          </select>
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={aiImagePrompt}
+                            onChange={(e) => setAiImagePrompt(e.target.value)}
+                            placeholder="Describe la imagen (opcional: por defecto usa el título y texto del post)"
+                            className="flex-1 rounded-lg border border-violet-500/25 bg-slate-950/80 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-400"
+                          />
+                          <button
+                            type="button"
+                            disabled={generatingAiImage || !backendOnline}
+                            onClick={() => void handleGenerateAiVisual("single")}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition shrink-0"
+                          >
+                            {generatingAiImage ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5" />
+                            )}
+                            <span>{generatingAiImage ? "Generando..." : "Generar con IA"}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
