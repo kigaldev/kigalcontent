@@ -8,6 +8,8 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   FileText,
@@ -215,6 +217,25 @@ function parseHashtagsInput(raw: string): string[] {
     .map((t) => (t.startsWith("#") ? t : `#${t}`));
 }
 
+interface PlannedCarouselSlide {
+  slide_number: number;
+  role: string;
+  headline: string;
+  subtext: string;
+  prompt: string;
+}
+
+function detectCarouselSlideCount(title: string): number {
+  const match = title.match(/(\d{1,2})\s*(?:slides?|diapositivas?|p[aá]ginas?)/i);
+  if (match) {
+    const parsed = parseInt(match[1], 10);
+    if (!Number.isNaN(parsed) && parsed >= 2 && parsed <= 12) {
+      return parsed;
+    }
+  }
+  return 6;
+}
+
 export function MetricoolPostComposerModal({
   open,
   onClose,
@@ -265,6 +286,20 @@ export function MetricoolPostComposerModal({
   const [newSlideUrl, setNewSlideUrl] = useState("");
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [generatingAiImage, setGeneratingAiImage] = useState(false);
+  const [preparingAiPrompt, setPreparingAiPrompt] = useState(false);
+  const [planningCarouselAi, setPlanningCarouselAi] = useState(false);
+  const [promptDirectorMeta, setPromptDirectorMeta] = useState<{
+    engine_used: string;
+    visual_notes: string;
+    skills_applied: string[];
+  } | null>(null);
+  const [plannedSlides, setPlannedSlides] = useState<PlannedCarouselSlide[]>([]);
+  const [showPlannedSlides, setShowPlannedSlides] = useState(true);
+  const [generatingSlideNum, setGeneratingSlideNum] = useState<number | null>(null);
+  const [batchSlideProgress, setBatchSlideProgress] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
   const [aiImageProvider, setAiImageProvider] = useState<
     "z_image" | "nano_banana" | "gpt_images" | "svg_local"
   >("z_image");
@@ -351,6 +386,12 @@ export function MetricoolPostComposerModal({
     if (!open) return;
     setErrorMsg(null);
     setBestSlotScore(null);
+    setAiImagePrompt("");
+    setPromptDirectorMeta(null);
+    setPlannedSlides([]);
+    setShowPlannedSlides(true);
+    setGeneratingSlideNum(null);
+    setBatchSlideProgress(null);
     const activeTz = editingPost?.timezone || propTimezone || "Europe/Madrid";
     setTimezone(activeTz);
 
@@ -710,6 +751,228 @@ export function MetricoolPostComposerModal({
     setNewSlideUrl("");
   };
 
+  const resolveEditorTitleAndBody = () => {
+    const titleText =
+      currentEditorValues.title.trim() ||
+      masterTitle.trim() ||
+      "Publicación en redes";
+    const bodyText =
+      currentEditorValues.post_body.trim() ||
+      masterBody.trim() ||
+      titleText;
+    return { titleText, bodyText };
+  };
+
+  const persistGeneratedUrlAsJpeg = async (
+    rawUrl: string,
+    filename: string
+  ): Promise<string> => {
+    if (!rawUrl) return rawUrl;
+    if (rawUrl.startsWith("http") && /\.(jpe?g)(\?|$)/i.test(rawUrl)) {
+      return rawUrl;
+    }
+    try {
+      const jpegPayload = await convertDataUrlToJpegBase64(rawUrl, filename);
+      const uploaded = await apiClient.uploadPublishingMedia(jpegPayload);
+      if (uploaded.url) {
+        return uploaded.url;
+      }
+    } catch {
+      // Keep original URL if cross-origin canvas export is blocked
+    }
+    return rawUrl;
+  };
+
+  const handlePrepareAiPrompt = async (target: "carousel" | "single") => {
+    if (!backendOnline) {
+      showToast(
+        "error",
+        "Backend sin conexión: no se puede preparar el prompt visual."
+      );
+      return;
+    }
+    setPreparingAiPrompt(true);
+    try {
+      const { titleText, bodyText } = resolveEditorTitleAndBody();
+      const res = await apiClient.prepareVisualPrompt({
+        title: titleText,
+        body: bodyText,
+        channel: activeEditorChannel,
+        visual_type: target === "carousel" ? "CAROUSEL" : "IMAGE",
+        provider: aiImageProvider,
+        mode: "single",
+        user_idea: aiImagePrompt.trim() || undefined,
+      });
+      if (res.prompt) {
+        setAiImagePrompt(res.prompt);
+      }
+      setPromptDirectorMeta({
+        engine_used: res.engine_used,
+        visual_notes: res.visual_notes,
+        skills_applied: res.skills_applied ?? [],
+      });
+      showToast(
+        "success",
+        `🧠 Prompt optimizado con Skills (${res.engine_used || "Director Visual"}).`
+      );
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "Error preparando el prompt con IA + Skills"
+      );
+    } finally {
+      setPreparingAiPrompt(false);
+    }
+  };
+
+  const handlePlanCarouselWithAi = async () => {
+    if (!backendOnline) {
+      showToast(
+        "error",
+        "Backend sin conexión: no se puede planificar el carrusel."
+      );
+      return;
+    }
+    setPlanningCarouselAi(true);
+    try {
+      const { titleText, bodyText } = resolveEditorTitleAndBody();
+      const slideCount = detectCarouselSlideCount(titleText);
+      const res = await apiClient.prepareVisualPrompt({
+        title: titleText,
+        body: bodyText,
+        channel: activeEditorChannel,
+        visual_type: "CAROUSEL",
+        provider: aiImageProvider,
+        mode: "carousel_plan",
+        user_idea: aiImagePrompt.trim() || undefined,
+        slide_count: slideCount,
+      });
+      setPlannedSlides(res.slides ?? []);
+      setShowPlannedSlides(true);
+      setPromptDirectorMeta({
+        engine_used: res.engine_used,
+        visual_notes: res.visual_notes,
+        skills_applied: res.skills_applied ?? [],
+      });
+      showToast(
+        "success",
+        `🗂️ ${res.slides?.length || slideCount} slides planificadas con IA + Skills (${res.engine_used || "Director Visual"}).`
+      );
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "Error planificando slides del carrusel"
+      );
+    } finally {
+      setPlanningCarouselAi(false);
+    }
+  };
+
+  const updatePlannedSlidePrompt = (slideNumber: number, nextPrompt: string) => {
+    setPlannedSlides((prev) =>
+      prev.map((s) =>
+        s.slide_number === slideNumber ? { ...s, prompt: nextPrompt } : s
+      )
+    );
+  };
+
+  const generateSinglePlannedSlideInternal = async (
+    slide: PlannedCarouselSlide
+  ): Promise<string> => {
+    const { titleText, bodyText } = resolveEditorTitleAndBody();
+    const gen = await apiClient.generateSocialVisual({
+      title: slide.headline || titleText,
+      body: slide.subtext || bodyText,
+      channel: activeEditorChannel,
+      visual_type: aiImageProvider === "svg_local" ? "INFOGRAPHIC" : "IMAGE",
+      provider: aiImageProvider,
+      prompt: slide.prompt.trim() || undefined,
+      auto_enhance_prompt: true,
+      author_name: creatorProfile?.name || "Kike Gallego",
+      width: 1024,
+      height: 1280,
+    });
+
+    const finalUrl = await persistGeneratedUrlAsJpeg(
+      gen.image_url,
+      `ai-${aiImageProvider}-slide-${slide.slide_number}-${Date.now()}.jpg`
+    );
+
+    const targetIdx = Math.max(0, slide.slide_number - 1);
+    setCarouselUrls((prev) => {
+      if (targetIdx < prev.length) {
+        const next = [...prev];
+        next[targetIdx] = finalUrl;
+        setPreviewSlideIdx(targetIdx);
+        return next;
+      }
+      const next = [...prev, finalUrl];
+      setPreviewSlideIdx(next.length - 1);
+      return next;
+    });
+    if (visualMode !== "CAROUSEL") setVisualMode("CAROUSEL");
+    return finalUrl;
+  };
+
+  const handleGeneratePlannedSlide = async (slide: PlannedCarouselSlide) => {
+    if (!backendOnline) {
+      showToast(
+        "error",
+        "Backend sin conexión: no se puede generar la slide."
+      );
+      return;
+    }
+    setGeneratingSlideNum(slide.slide_number);
+    try {
+      await generateSinglePlannedSlideInternal(slide);
+      showToast(
+        "success",
+        `✨ Slide #${slide.slide_number} (${slide.role}) generada y añadida al carrusel.`
+      );
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error
+          ? err.message
+          : `Error generando la slide #${slide.slide_number}`
+      );
+    } finally {
+      setGeneratingSlideNum(null);
+    }
+  };
+
+  const handleGenerateAllPlannedSlides = async () => {
+    if (!backendOnline || plannedSlides.length === 0) return;
+    const total = plannedSlides.length;
+    setBatchSlideProgress({ current: 1, total });
+    try {
+      for (let i = 0; i < total; i++) {
+        const slide = plannedSlides[i];
+        setBatchSlideProgress({ current: i + 1, total });
+        setGeneratingSlideNum(slide.slide_number);
+        await generateSinglePlannedSlideInternal(slide);
+      }
+      showToast(
+        "success",
+        `🚀 ¡Carrusel completo (${total} slides) generado en JPEG y listo!`
+      );
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error
+          ? err.message
+          : "Se interrumpió la generación por lotes del carrusel."
+      );
+    } finally {
+      setBatchSlideProgress(null);
+      setGeneratingSlideNum(null);
+    }
+  };
+
   const handleGenerateAiVisual = async (target: "carousel" | "single") => {
     if (!backendOnline) {
       showToast("error", "Backend sin conexión: no se puede generar la imagen con IA.");
@@ -717,46 +980,57 @@ export function MetricoolPostComposerModal({
     }
     setGeneratingAiImage(true);
     try {
-      const titleText =
-        currentEditorValues.title.trim() ||
-        masterTitle.trim() ||
-        "Publicación en redes";
-      const bodyText =
-        currentEditorValues.post_body.trim() ||
-        masterBody.trim() ||
-        titleText;
+      const { titleText, bodyText } = resolveEditorTitleAndBody();
+
+      let effectivePrompt = aiImagePrompt.trim();
+      if (!effectivePrompt) {
+        try {
+          const prep = await apiClient.prepareVisualPrompt({
+            title: titleText,
+            body: bodyText,
+            channel: activeEditorChannel,
+            visual_type: target === "carousel" ? "CAROUSEL" : "IMAGE",
+            provider: aiImageProvider,
+            mode: "single",
+          });
+          if (prep.prompt) {
+            effectivePrompt = prep.prompt;
+            setAiImagePrompt(prep.prompt);
+          }
+          setPromptDirectorMeta({
+            engine_used: prep.engine_used,
+            visual_notes: prep.visual_notes,
+            skills_applied: prep.skills_applied ?? [],
+          });
+        } catch {
+          // Fallback to backend auto_enhance_prompt if prepare call fails
+        }
+      }
 
       const gen = await apiClient.generateSocialVisual({
         title: titleText,
         body: bodyText,
+        channel: activeEditorChannel,
         visual_type: aiImageProvider === "svg_local" ? "INFOGRAPHIC" : "IMAGE",
         provider: aiImageProvider,
-        prompt: aiImagePrompt.trim() || undefined,
+        prompt: effectivePrompt || undefined,
+        auto_enhance_prompt: true,
         author_name: creatorProfile?.name || "Kike Gallego",
         width: 1024,
         height: 1280,
       });
 
-      let finalUrl = gen.image_url;
-      // Persist generated data URI as a public HTTPS .jpg so Instagram Graph API accepts it
-      if (finalUrl.startsWith("data:")) {
-        try {
-          const jpegPayload = await convertDataUrlToJpegBase64(
-            finalUrl,
-            `ai-${aiImageProvider}-${Date.now()}.jpg`
-          );
-          const uploaded = await apiClient.uploadPublishingMedia(jpegPayload);
-          if (uploaded.url) {
-            finalUrl = uploaded.url;
-          }
-        } catch {
-          // Keep original data URI if rasterization fails
-        }
-      }
+      const finalUrl = await persistGeneratedUrlAsJpeg(
+        gen.image_url,
+        `ai-${aiImageProvider}-${Date.now()}.jpg`
+      );
 
       if (target === "carousel") {
-        setCarouselUrls((prev) => [...prev, finalUrl]);
-        setPreviewSlideIdx(carouselUrls.length);
+        setCarouselUrls((prev) => {
+          const next = [...prev, finalUrl];
+          setPreviewSlideIdx(next.length - 1);
+          return next;
+        });
         showToast(
           "success",
           `✨ Slide generada con ${gen.provider || aiImageProvider} y añadida al carrusel.`
@@ -886,13 +1160,36 @@ export function MetricoolPostComposerModal({
             ? masterFirstComment.trim() || null
             : null,
           hashtags: parsedHashtags,
-          media_url: mediaUrl.trim() || null,
+          media_url:
+            (visualMode === "CAROUSEL"
+              ? carouselUrls[0] || mediaUrl.trim()
+              : mediaUrl.trim()) || null,
           visual_mode: visualMode,
           publish_mode: publishMode,
           scheduled_at: scheduledUtc,
           timezone,
           auto_publish: effectiveAutoPublish,
         });
+
+        if (
+          visualMode === "CAROUSEL" &&
+          carouselUrls.length > 0 &&
+          res.posts?.length
+        ) {
+          await Promise.allSettled(
+            res.posts.map((p) =>
+              apiClient.updateSocialPost(p.id, {
+                metadata_payload: {
+                  ...(p.metadata_payload ?? {}),
+                  visual_mode: "CAROUSEL",
+                  media_url: carouselUrls[0],
+                  visual_asset_url: carouselUrls[0],
+                  media_urls: carouselUrls,
+                },
+              })
+            )
+          );
+        }
 
         showToast(
           "success",
@@ -1351,13 +1648,18 @@ export function MetricoolPostComposerModal({
                       </button>
                     </div>
 
-                    {/* AI Image Generation inside Carousel Editor */}
-                    <div className="rounded-lg border border-violet-500/30 bg-violet-950/20 p-2.5 space-y-2">
+                    {/* AI Image Generation + Skills Director inside Carousel Editor */}
+                    <div className="rounded-lg border border-violet-500/30 bg-violet-950/20 p-3 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-violet-200 flex items-center gap-1.5">
-                          <Sparkles className="h-3.5 w-3.5 text-violet-300" />
-                          Generar slide con IA (Z-Image GPU 0 € / Gemini)
-                        </span>
+                        <div className="space-y-1">
+                          <span className="text-[11px] font-bold text-violet-200 flex items-center gap-1.5">
+                            <Sparkles className="h-3.5 w-3.5 text-violet-300" />
+                            Director Visual IA + Skills (Z-Image GPU 0 € / Gemini)
+                          </span>
+                          <span className="inline-flex items-center rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-0.5 text-[10px] font-mono text-violet-200">
+                            Skills activas: canvas-design · design-taste · carousel-builder · prompt-engineer
+                          </span>
+                        </div>
                         <select
                           value={aiImageProvider}
                           onChange={(e) =>
@@ -1377,28 +1679,203 @@ export function MetricoolPostComposerModal({
                           <option value="svg_local">📊 Infografía Local</option>
                         </select>
                       </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={aiImagePrompt}
-                          onChange={(e) => setAiImagePrompt(e.target.value)}
-                          placeholder="Idea visual para esta slide (opcional: si lo dejas vacío usa tu título y copy)"
-                          className="flex-1 rounded-lg border border-violet-500/25 bg-slate-950/80 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-400"
-                        />
+
+                      {promptDirectorMeta && (
+                        <p className="text-[11px] text-violet-200/90 bg-slate-950/60 border border-violet-500/25 rounded-md px-2.5 py-1.5 leading-snug">
+                          <span className="font-mono font-semibold text-cyan-300">
+                            [{promptDirectorMeta.engine_used}]
+                          </span>{" "}
+                          {promptDirectorMeta.visual_notes}
+                        </p>
+                      )}
+
+                      <textarea
+                        rows={2}
+                        value={aiImagePrompt}
+                        onChange={(e) => setAiImagePrompt(e.target.value)}
+                        placeholder="Idea visual opcional o pulsa «🧠 Preparar Prompt» para que el Agente + Skills redacte el prompt técnico ideal antes de generar..."
+                        className="w-full rounded-lg border border-violet-500/25 bg-slate-950/80 px-2.5 py-2 text-xs leading-relaxed text-slate-100 focus:outline-none focus:border-violet-400"
+                      />
+
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          disabled={generatingAiImage || !backendOnline}
+                          disabled={
+                            preparingAiPrompt ||
+                            generatingAiImage ||
+                            planningCarouselAi ||
+                            batchSlideProgress !== null ||
+                            !backendOnline
+                          }
+                          onClick={() => void handlePrepareAiPrompt("carousel")}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 disabled:opacity-50 text-violet-100 font-semibold text-xs transition"
+                        >
+                          {preparingAiPrompt ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : null}
+                          <span>
+                            {preparingAiPrompt
+                              ? "Preparando..."
+                              : "🧠 Preparar Prompt (IA + Skills)"}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={
+                            generatingAiImage ||
+                            preparingAiPrompt ||
+                            planningCarouselAi ||
+                            batchSlideProgress !== null ||
+                            !backendOnline
+                          }
                           onClick={() => void handleGenerateAiVisual("carousel")}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition shrink-0"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
                         >
                           {generatingAiImage ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Sparkles className="h-3.5 w-3.5" />
-                          )}
-                          <span>{generatingAiImage ? "Generando..." : "Generar Slide"}</span>
+                          ) : null}
+                          <span>
+                            {generatingAiImage
+                              ? "Generando..."
+                              : "✨ Generar Slide"}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={
+                            planningCarouselAi ||
+                            generatingAiImage ||
+                            preparingAiPrompt ||
+                            batchSlideProgress !== null ||
+                            !backendOnline
+                          }
+                          onClick={() => void handlePlanCarouselWithAi()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-50 text-cyan-100 font-semibold text-xs transition ml-auto"
+                        >
+                          {planningCarouselAi ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : null}
+                          <span>
+                            {planningCarouselAi
+                              ? "Planificando..."
+                              : "🗂️ Planificar Carrusel con IA"}
+                          </span>
                         </button>
                       </div>
+
+                      {/* Planned Carousel Slide-by-Slide List */}
+                      {plannedSlides.length > 0 && (
+                        <div className="rounded-lg border border-cyan-500/30 bg-slate-950/85 p-2.5 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowPlannedSlides((v) => !v)}
+                              className="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-200 hover:text-white transition"
+                            >
+                              {showPlannedSlides ? (
+                                <ChevronUp className="h-3.5 w-3.5 text-cyan-400" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 text-cyan-400" />
+                              )}
+                              <span>
+                                🗂️ Planificar Slides con IA + Skills ({plannedSlides.length} slides)
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={
+                                batchSlideProgress !== null ||
+                                generatingSlideNum !== null ||
+                                generatingAiImage ||
+                                !backendOnline
+                              }
+                              onClick={() => void handleGenerateAllPlannedSlides()}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-violet-500 hover:from-cyan-400 hover:to-violet-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
+                            >
+                              {batchSlideProgress ? (
+                                <>
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  <span>
+                                    Generando slide {batchSlideProgress.current} de{" "}
+                                    {batchSlideProgress.total}...
+                                  </span>
+                                </>
+                              ) : (
+                                <span>
+                                  🚀 Generar Todas las Slides ({plannedSlides.length})
+                                </span>
+                              )}
+                            </button>
+                          </div>
+
+                          {showPlannedSlides && (
+                            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                              {plannedSlides.map((slide) => {
+                                const isThisSlideGenerating =
+                                  generatingSlideNum === slide.slide_number;
+                                return (
+                                  <div
+                                    key={slide.slide_number}
+                                    className="rounded-md border border-slate-800 bg-slate-900/90 p-2 space-y-1.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="shrink-0 rounded bg-cyan-500/20 border border-cyan-500/40 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-300">
+                                          #{slide.slide_number} {slide.role}
+                                        </span>
+                                        <span className="text-xs font-bold text-white truncate">
+                                          {slide.headline}
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          isThisSlideGenerating ||
+                                          batchSlideProgress !== null ||
+                                          generatingAiImage ||
+                                          !backendOnline
+                                        }
+                                        onClick={() =>
+                                          void handleGeneratePlannedSlide(slide)
+                                        }
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-500/25 hover:bg-violet-500/40 border border-violet-400/40 disabled:opacity-50 text-[11px] font-bold text-violet-100 transition shrink-0"
+                                      >
+                                        {isThisSlideGenerating ? (
+                                          <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : null}
+                                        <span>
+                                          {isThisSlideGenerating
+                                            ? `Generando #${slide.slide_number}...`
+                                            : `✨ Generar #${slide.slide_number}`}
+                                        </span>
+                                      </button>
+                                    </div>
+                                    {slide.subtext && (
+                                      <p className="text-[11px] text-slate-400 leading-snug">
+                                        {slide.subtext}
+                                      </p>
+                                    )}
+                                    <textarea
+                                      rows={2}
+                                      value={slide.prompt}
+                                      onChange={(e) =>
+                                        updatePlannedSlidePrompt(
+                                          slide.slide_number,
+                                          e.target.value
+                                        )
+                                      }
+                                      className="w-full rounded border border-slate-700/80 bg-slate-950 px-2 py-1 text-[11px] leading-snug text-slate-200 focus:outline-none focus:border-violet-400"
+                                    />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1443,12 +1920,17 @@ export function MetricoolPostComposerModal({
                     </div>
 
                     {visualMode === "IMAGE_INFOGRAPHIC" && (
-                      <div className="rounded-lg border border-violet-500/30 bg-violet-950/20 p-2.5 space-y-2">
+                      <div className="rounded-lg border border-violet-500/30 bg-violet-950/20 p-3 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold text-violet-200 flex items-center gap-1.5">
-                            <Sparkles className="h-3.5 w-3.5 text-violet-300" />
-                            Generar imagen con IA (Z-Image GPU 0 € / Gemini)
-                          </span>
+                          <div className="space-y-1">
+                            <span className="text-[11px] font-bold text-violet-200 flex items-center gap-1.5">
+                              <Sparkles className="h-3.5 w-3.5 text-violet-300" />
+                              Director Visual IA + Skills (Z-Image GPU 0 € / Gemini)
+                            </span>
+                            <span className="inline-flex items-center rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-0.5 text-[10px] font-mono text-violet-200">
+                              Skills activas: canvas-design · design-taste · carousel-builder · prompt-engineer
+                            </span>
+                          </div>
                           <select
                             value={aiImageProvider}
                             onChange={(e) =>
@@ -1468,26 +1950,63 @@ export function MetricoolPostComposerModal({
                             <option value="svg_local">📊 Infografía Local</option>
                           </select>
                         </div>
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={aiImagePrompt}
-                            onChange={(e) => setAiImagePrompt(e.target.value)}
-                            placeholder="Describe la imagen (opcional: por defecto usa el título y texto del post)"
-                            className="flex-1 rounded-lg border border-violet-500/25 bg-slate-950/80 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-400"
-                          />
+
+                        {promptDirectorMeta && (
+                          <p className="text-[11px] text-violet-200/90 bg-slate-950/60 border border-violet-500/25 rounded-md px-2.5 py-1.5 leading-snug">
+                            <span className="font-mono font-semibold text-cyan-300">
+                              [{promptDirectorMeta.engine_used}]
+                            </span>{" "}
+                            {promptDirectorMeta.visual_notes}
+                          </p>
+                        )}
+
+                        <textarea
+                          rows={2}
+                          value={aiImagePrompt}
+                          onChange={(e) => setAiImagePrompt(e.target.value)}
+                          placeholder="Describe tu idea o pulsa «🧠 Preparar Prompt» para que IA + Skills diseñen el prompt óptimo..."
+                          className="w-full rounded-lg border border-violet-500/25 bg-slate-950/80 px-2.5 py-2 text-xs leading-relaxed text-slate-100 focus:outline-none focus:border-violet-400"
+                        />
+
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            disabled={generatingAiImage || !backendOnline}
+                            disabled={
+                              preparingAiPrompt ||
+                              generatingAiImage ||
+                              !backendOnline
+                            }
+                            onClick={() => void handlePrepareAiPrompt("single")}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 disabled:opacity-50 text-violet-100 font-semibold text-xs transition"
+                          >
+                            {preparingAiPrompt ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : null}
+                            <span>
+                              {preparingAiPrompt
+                                ? "Preparando..."
+                                : "🧠 Preparar Prompt (IA + Skills)"}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={
+                              generatingAiImage ||
+                              preparingAiPrompt ||
+                              !backendOnline
+                            }
                             onClick={() => void handleGenerateAiVisual("single")}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition shrink-0"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
                           >
                             {generatingAiImage ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Sparkles className="h-3.5 w-3.5" />
-                            )}
-                            <span>{generatingAiImage ? "Generando..." : "Generar con IA"}</span>
+                            ) : null}
+                            <span>
+                              {generatingAiImage
+                                ? "Generando..."
+                                : "✨ Generar con IA"}
+                            </span>
                           </button>
                         </div>
                       </div>

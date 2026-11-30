@@ -118,6 +118,9 @@ export function ThumbnailCoverStudio({
   const [bgImage, setBgImage] = useState<HTMLImageElement | null>(null);
   const [bgFileName, setBgFileName] = useState<string | null>(null);
   const [generatingBg, setGeneratingBg] = useState(false);
+  const [preparingBgPrompt, setPreparingBgPrompt] = useState(false);
+  const [optimizeBgWithSkills, setOptimizeBgWithSkills] = useState(true);
+  const [customBgPrompt, setCustomBgPrompt] = useState("");
   const [bgGenNotice, setBgGenNotice] = useState<string | null>(null);
 
   const width = aspect === "9:16" ? 1080 : 1280;
@@ -149,19 +152,72 @@ export function ThumbnailCoverStudio({
     reader.readAsDataURL(file);
   };
 
+  const handlePrepareThumbnailPrompt = async () => {
+    setPreparingBgPrompt(true);
+    setBgGenNotice(null);
+    try {
+      const prep = await apiClient.prepareVisualPrompt({
+        title: headline || projectTitle,
+        body: subtitle,
+        visual_type: aspect === "9:16" ? "THUMBNAIL_9_16" : "THUMBNAIL_16_9",
+        provider: "z_image",
+        mode: "single",
+        user_idea: customBgPrompt.trim() || undefined,
+      });
+      if (prep.prompt) {
+        setCustomBgPrompt(prep.prompt);
+      }
+      setBgGenNotice(`[${prep.engine_used}] ${prep.visual_notes}`);
+    } catch {
+      const fallback = `Cinematic editorial background image without any text, letters or watermarks, modern tech & business studio aesthetic, dramatic lighting, topic: ${headline}. ${subtitle}`;
+      if (!customBgPrompt.trim()) {
+        setCustomBgPrompt(fallback);
+      }
+      setBgGenNotice("Modo offline: se usará el prompt cinematográfico base.");
+    } finally {
+      setPreparingBgPrompt(false);
+    }
+  };
+
   const handleGenerateZImageBg = async () => {
     setGeneratingBg(true);
     setBgGenNotice(null);
     try {
       const genW = aspect === "9:16" ? 576 : 960;
       const genH = aspect === "9:16" ? 1024 : 576;
-      const prompt = `Cinematic editorial background image without any text, letters or watermarks, modern tech & business studio aesthetic, dramatic lighting, topic: ${headline}. ${subtitle}`;
+      const fallbackPrompt = `Cinematic editorial background image without any text, letters or watermarks, modern tech & business studio aesthetic, dramatic lighting, topic: ${headline}. ${subtitle}`;
+
+      let prompt = customBgPrompt.trim();
+      let skillsNote = "";
+      if (!prompt && optimizeBgWithSkills) {
+        try {
+          const prep = await apiClient.prepareVisualPrompt({
+            title: headline || projectTitle,
+            body: subtitle,
+            visual_type: aspect === "9:16" ? "THUMBNAIL_9_16" : "THUMBNAIL_16_9",
+            provider: "z_image",
+            mode: "single",
+          });
+          if (prep.prompt) {
+            prompt = prep.prompt;
+            setCustomBgPrompt(prep.prompt);
+            skillsNote = ` [${prep.engine_used}]`;
+          }
+        } catch {
+          prompt = fallbackPrompt;
+        }
+      }
+      if (!prompt) {
+        prompt = fallbackPrompt;
+      }
+
       const res = await apiClient.generateSocialVisual({
         title: headline,
         body: subtitle,
         visual_type: "IMAGE",
         provider: "z_image",
         prompt,
+        auto_enhance_prompt: optimizeBgWithSkills,
         width: genW,
         height: genH,
         steps: 8,
@@ -172,7 +228,7 @@ export function ThumbnailCoverStudio({
         setBgFileName(`zimage_${assetCode}.png`);
       };
       img.src = res.image_url;
-      setBgGenNotice(res.note);
+      setBgGenNotice(`${res.note}${skillsNote}`);
     } catch (err) {
       setBgGenNotice(
         err instanceof Error ? err.message : "No se pudo generar el fondo con Z-Image-Turbo."
@@ -570,7 +626,7 @@ export function ThumbnailCoverStudio({
                 <Layers className="w-4 h-4 text-cyan-400" />
                 Foto o Fotograma de Fondo (Opcional)
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -588,7 +644,23 @@ export function ThumbnailCoverStudio({
                 </button>
                 <button
                   type="button"
-                  disabled={generatingBg}
+                  disabled={preparingBgPrompt || generatingBg}
+                  onClick={() => void handlePrepareThumbnailPrompt()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/45 text-xs font-semibold text-violet-200 transition disabled:opacity-50"
+                  title="Prepara el prompt de fondo aplicando cover-thumbnail-brief + design-taste"
+                >
+                  {preparingBgPrompt ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : null}
+                  <span>
+                    {preparingBgPrompt
+                      ? "Optimizando..."
+                      : "🧠 Optimizar Fondo con Skills"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={generatingBg || preparingBgPrompt}
                   onClick={() => void handleGenerateZImageBg()}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/45 text-xs font-bold text-cyan-200 transition disabled:opacity-50"
                   title="Genera un fondo personalizado con Z-Image-Turbo en tu MiniPC (0 €)"
@@ -613,6 +685,31 @@ export function ThumbnailCoverStudio({
                   </button>
                 )}
               </div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={optimizeBgWithSkills}
+                    onChange={(e) => setOptimizeBgWithSkills(e.target.checked)}
+                    className="rounded border-slate-700 text-violet-500"
+                  />
+                  <span>
+                    Auto-optimizar fondo con IA + Skills (<strong>cover-thumbnail-brief · design-taste</strong>)
+                  </span>
+                </label>
+              </div>
+              {customBgPrompt && (
+                <textarea
+                  rows={2}
+                  value={customBgPrompt}
+                  onChange={(e) => setCustomBgPrompt(e.target.value)}
+                  placeholder="Prompt visual para Z-Image..."
+                  className="w-full rounded-lg bg-slate-900 border border-violet-500/35 px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-violet-400"
+                />
+              )}
             </div>
 
             {bgGenNotice && (

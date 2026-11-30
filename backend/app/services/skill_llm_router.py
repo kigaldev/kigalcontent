@@ -102,7 +102,65 @@ AGENT_DEFINITIONS: list[tuple[str, str, str]] = [
     ("postproducer_editor", "agents/postproducer_editor.md", "Postproductor FFmpeg -14 LUFS y Whisper"),
     ("publisher_distributor", "agents/publisher_distributor.md", "Estratega de Copycrafting y Pre-vuelo Social"),
     ("analytics_experimenter", "agents/analytics_experimenter.md", "Auditor RMT-A y Watch Time Share"),
+    ("visual_prompt_director", "skills_pack/visual_prompt_director.md", "Director de Arte Visual, Carruseles y Prompts IA"),
 ]
+
+SKILL_PACK_MAP: dict[str, tuple[str, list[str]]] = {
+    "researcher_strategist": (
+        "skills_pack/ideation_radar_hooks.md",
+        ["viral-hook-writer", "hooklab", "trend-spotter", "marketing-psychology"],
+    ),
+    "director_scriptwriter": (
+        "skills_pack/script_reels_director.md",
+        ["reel-scripter", "hooklab-scriptgen", "b-roll-shot-list", "humanizer"],
+    ),
+    "publisher_distributor": (
+        "skills_pack/social_copy_multichannel.md",
+        ["social-content", "caption-and-hashtags", "linkedin-thought-leadership", "copywriting", "humanizer"],
+    ),
+    "postproducer_editor": (
+        "skills_pack/script_reels_director.md",
+        ["reels-de-prueba", "on-screen-text-writer"],
+    ),
+    "orchestrator": (
+        "skills_pack/dm_paid_ads_conversion.md",
+        ["dm-script-writer", "paid-social-brief", "marketing-demand-acquisition"],
+    ),
+    "dm_ads": (
+        "skills_pack/dm_paid_ads_conversion.md",
+        ["dm-script-writer", "paid-social-brief", "marketing-demand-acquisition"],
+    ),
+    "analytics_experimenter": (
+        "skills_pack/analytics_rmta_seo.md",
+        ["analytics-readout", "social-analytics-report", "best-time-scheduler", "seo-optimizer"],
+    ),
+    "visual_prompt_director": (
+        "skills_pack/visual_prompt_director.md",
+        ["canvas-design", "design-taste", "carousel-builder", "viral-carousel", "cover-thumbnail-brief", "senior-prompt-engineer"],
+    ),
+}
+
+VISUAL_DIRECTOR_SKILLS: list[str] = list(SKILL_PACK_MAP["visual_prompt_director"][1])
+
+DEFAULT_VISUAL_NEGATIVE_PROMPT = (
+    "blurry, deformed, watermark, gibberish text, cluttered, neon slop, stock photo cliché"
+)
+
+_FALLBACK_AGENT_MARKDOWN: dict[str, str] = {
+    "visual_prompt_director": (
+        "# Visual Prompt Director — KigalContent Studio\n\n"
+        "Eres el Director de Arte Editorial, Diseñador de Carruseles Virales e Ingeniero Senior de Prompts Visuales "
+        "de KigalContent Studio (`canvas-design`, `design-taste`, `carousel-builder`, `viral-carousel`, "
+        "`cover-thumbnail-brief`, `senior-prompt-engineer`).\n\n"
+        "## Identidad Visual Base\n"
+        "- Paleta de estudio: fondo obsidiana profundo `#070B14`, acento primario cian eléctrico `#22D3EE` y contrapunto cálido ámbar `#F59E0B`.\n"
+        "- Composición limpia con punto focal único, iluminación de estudio cinematográfica (chiaroscuro + rim light) y jerarquía editorial clara.\n"
+        "- Para motores de difusión local (`z_image` / Z-Image-Turbo): redacta el prompt visual en inglés técnico rico en metáforas físicas, cámara, lente e iluminación, "
+        "evitando estrictamente párrafos de texto incrustado (`no text overlays, no watermarks, no gibberish letters`).\n"
+        "- Para motores multimodales con tipografía nativa (`nano_banana` Gemini, `gpt_images` GPT Image 1): diseña láminas editoriales / infográficas con titular corto en español y estética oscura de estudio.\n"
+        "- En planes de carrusel (`carousel_plan`), estructura Slide 1 (`HOOK_COVER`), Slides 2..N-1 (`VALUE` / `PROOF` con conceptos únicos sin repetir prompts) y Slide N (`CTA`)."
+    ),
+}
 
 
 class SkillPromptLoader:
@@ -117,10 +175,26 @@ class SkillPromptLoader:
             return path.read_text(encoding="utf-8")
         return ""
 
+    def _read_design_md(self, max_chars: int = 3500) -> str:
+        """Read repo-root DESIGN.md dynamically if present on disk."""
+        candidates = [
+            self.skill_dir.parent / "DESIGN.md",
+            Path.cwd() / "DESIGN.md",
+            Path.cwd().parent / "DESIGN.md",
+        ]
+        for path in candidates:
+            if path.is_file():
+                try:
+                    raw = path.read_text(encoding="utf-8").strip()
+                    return raw[:max_chars] if len(raw) > max_chars else raw
+                except Exception:
+                    return ""
+        return ""
+
     def list_loaded_skills(self) -> list[LoadedSkillAgentSpec]:
         specs: list[LoadedSkillAgentSpec] = []
         for agent_id, rel_path, title in AGENT_DEFINITIONS:
-            content = self._read_markdown(rel_path)
+            content = self._read_markdown(rel_path) or _FALLBACK_AGENT_MARKDOWN.get(agent_id, "")
             chars = len(content)
             specs.append(
                 LoadedSkillAgentSpec(
@@ -133,18 +207,39 @@ class SkillPromptLoader:
             )
         return specs
 
+    def list_skill_packs(self) -> list[dict[str, Any]]:
+        """List curated specialist skill packs mapped per agent/domain."""
+        design_content = self._read_design_md(max_chars=5000)
+        packs: list[dict[str, Any]] = []
+        for agent_id, (pack_rel, skills_list) in SKILL_PACK_MAP.items():
+            disk_content = self._read_markdown(pack_rel)
+            effective = disk_content or _FALLBACK_AGENT_MARKDOWN.get(agent_id, "")
+            packs.append(
+                {
+                    "agent_id": agent_id,
+                    "pack_file": pack_rel,
+                    "skills": list(skills_list),
+                    "loaded_from_disk": bool(disk_content),
+                    "char_count": len(effective),
+                    "estimated_tokens": max(1, len(effective) // 4) if effective else 0,
+                    "uses_design_md": agent_id == "visual_prompt_director",
+                    "design_md_loaded": bool(design_content) if agent_id == "visual_prompt_director" else False,
+                }
+            )
+        return packs
+
     def build_agent_system_prompt(
         self,
         agent_id: str,
         creator_profile: dict[str, Any] | None = None,
     ) -> str:
-        """Assemble canonical system prompt combining Skill Markdown + Creator Context."""
+        """Assemble canonical system prompt combining Skill Markdown + Specialist Skill Pack + Creator Context."""
         skill_root = self._read_markdown("SKILL.md")
         agent_rel = next(
             (rel for aid, rel, _ in AGENT_DEFINITIONS if aid == agent_id),
             "agents/orchestrator.md",
         )
-        agent_md = self._read_markdown(agent_rel)
+        agent_md = self._read_markdown(agent_rel) or _FALLBACK_AGENT_MARKDOWN.get(agent_id, "")
         profile = creator_profile or get_settings().load_creator_profile_file()
 
         context_summary = {
@@ -164,11 +259,41 @@ class SkillPromptLoader:
             skill_root.strip(),
             f"=== AGENT ROLE INSTRUCTIONS ({agent_id}) ===",
             agent_md.strip(),
-            "=== CREATOR CONTEXT ENGINE (ACTIVE PROFILE) ===",
-            json.dumps(context_summary, ensure_ascii=False, indent=2),
-            "=== STRICT OUTPUT REQUIREMENT ===",
-            "Responde siempre en español natural alineado con el estilo de comunicación del creador y devuelve JSON válido estrictamente ajustado al esquema pedido.",
         ]
+
+        pack_entry = SKILL_PACK_MAP.get(agent_id)
+        if pack_entry:
+            pack_rel, pack_skills = pack_entry
+            pack_content = self._read_markdown(pack_rel).strip()
+            if pack_content:
+                sections.append(
+                    f"### ACTIVE SPECIALIST SKILL PACK ({', '.join(pack_skills)})\n{pack_content}"
+                )
+            elif agent_id == "visual_prompt_director":
+                fallback_pack = _FALLBACK_AGENT_MARKDOWN["visual_prompt_director"].strip()
+                sections.append(
+                    f"### ACTIVE SPECIALIST SKILL PACK ({', '.join(pack_skills)})\n{fallback_pack}"
+                )
+
+        if agent_id == "visual_prompt_director":
+            design_md = self._read_design_md(max_chars=3500)
+            if design_md:
+                sections.append(f"### DESIGN SYSTEM VISUAL RULES (DESIGN.md)\n{design_md}")
+
+        strict_req = (
+            "Devuelve JSON válido estrictamente ajustado al esquema pedido. Mantén titulares y notas editoriales en español natural alineado con el creador, y redacta los prompts de generación de imagen en el formato técnico indicado para el motor activo."
+            if agent_id == "visual_prompt_director"
+            else "Responde siempre en español natural alineado con el estilo de comunicación del creador y devuelve JSON válido estrictamente ajustado al esquema pedido."
+        )
+
+        sections.extend(
+            [
+                "=== CREATOR CONTEXT ENGINE (ACTIVE PROFILE) ===",
+                json.dumps(context_summary, ensure_ascii=False, indent=2),
+                "=== STRICT OUTPUT REQUIREMENT ===",
+                strict_req,
+            ]
+        )
         return "\n\n".join(s for s in sections if s)
 
 
@@ -200,6 +325,10 @@ class HybridLLMRouter:
     def _runtime_config_file() -> Path:
         if os.environ.get("VERCEL"):
             return Path("/tmp/ace_llm_runtime_config.json")
+        if "ace_test_suite.db" in os.environ.get("DATABASE_URL", ""):
+            import tempfile
+
+            return Path(tempfile.gettempdir()) / f"ace_test_llm_runtime_{os.getpid()}.json"
         return get_settings().learned_rules_path.parent / "llm_runtime_config.json"
 
     def _load_runtime_overrides(self) -> dict[str, Any]:
@@ -1069,6 +1198,13 @@ class HybridLLMRouter:
         voice = (creator_profile or {}).get("voice_guidelines") or "Directo, humano, cercano, sin humo ni clichés corporativos."
         niche = (creator_profile or {}).get("niche") or "Negocios, servicios y crecimiento B2B"
 
+        social_pack_md = self.loader._read_markdown("skills_pack/social_copy_multichannel.md").strip()
+        social_pack_section = (
+            f"\n\n### ACTIVE SPECIALIST SKILL PACK\n{social_pack_md[:3500]}"
+            if social_pack_md
+            else ""
+        )
+
         system_prompt = (
             "Eres un copywriter senior especializado en LinkedIn en español (España) con enfoque 100% humano y anti-slop.\n"
             f"Autor: {creator_name}. Nicho: {niche}. Tono de voz: {voice}.\n"
@@ -1082,6 +1218,7 @@ class HybridLLMRouter:
             "4. Cierra con una llamada a la acción conversacional natural y 4-5 hashtags relevantes al final.\n"
             "5. `first_comment`: texto natural para el primer comentario (donde irían enlaces o invitación directa por DM).\n"
             "Devuelve SOLO un JSON válido con claves exactas: `hook`, `post_body`, `first_comment`, `hashtags` (lista de strings)."
+            f"{social_pack_section}"
         )
         user_prompt = (
             f"Título/idea principal: {clean_title or title}\n\n"
@@ -1357,6 +1494,549 @@ class HybridLLMRouter:
                 "✍️ Borrador estructurado con ritmo LinkedIn (gancho, pivotes en negrita Unicode y pausas). "
                 "💡 Añade tu API Key de Gemini (Nano Banana) u OpenAI en 'Configurar API Keys' para reescritura creativa completa con IA."
             ),
+        }
+
+    @staticmethod
+    def _detect_explicit_slide_count(title: str, user_idea: str | None = None) -> int | None:
+        """Detect explicit slide count from title/idea like '(Carrusel 8 slides)' or '(6 preguntas)'."""
+        combined = f"{title or ''} {user_idea or ''}".strip()
+        if not combined:
+            return None
+        patterns = (
+            r"\(\s*(?:carrusel\s*(?:de\s*)?)?(\d{1,2})\s*(?:slides?|diapositivas?|p[aá]ginas?|preguntas?|pasos?|claves?|errores?|puntos?)\s*\)",
+            r"\bcarrusel\s+(?:de\s+)?(\d{1,2})\s*(?:slides?|diapositivas?|p[aá]ginas?)?\b",
+            r"\b(\d{1,2})\s*(?:slides?|diapositivas?)\b",
+        )
+        for pat in patterns:
+            m = re.search(pat, combined, flags=re.IGNORECASE)
+            if m:
+                try:
+                    n = int(m.group(1))
+                    return max(3, min(10, n))
+                except ValueError:
+                    continue
+        return None
+
+    @staticmethod
+    def _resolve_visual_framing(visual_type: str, channel: str) -> tuple[str, str]:
+        """Return (english_framing_phrase, ratio_code) based on visual_type and channel."""
+        vt = (visual_type or "CAROUSEL").upper()
+        ch = (channel or "Instagram").strip().lower()
+        if "16_9" in vt or "16:9" in vt or (vt == "THUMBNAIL" and ch == "youtube") or ch == "youtube":
+            return "16:9 widescreen cinematic framing", "16:9"
+        if "9_16" in vt or "9:16" in vt or vt in ("REEL", "STORY", "REEL_COVER") or ch == "tiktok":
+            return "9:16 vertical full-bleed framing", "9:16"
+        return "4:5 vertical portrait editorial framing", "4:5"
+
+    @staticmethod
+    def _clean_slide_title_text(raw: str) -> str:
+        cleaned = re.sub(
+            r"\(\s*(?:carrusel\s*(?:de\s*)?)?\d{1,2}\s*(?:slides?|diapositivas?|p[aá]ginas?|preguntas?|pasos?|claves?|errores?|puntos?)\s*\)",
+            "",
+            raw or "",
+            flags=re.IGNORECASE,
+        )
+        cleaned = re.sub(r"^[•\-\*→\d\.\)\s]+", "", cleaned).strip()
+        return re.sub(r"\s+", " ", cleaned).strip()
+
+    @classmethod
+    def _extract_carousel_points(
+        cls,
+        title: str,
+        body: str,
+        user_idea: str | None,
+        target_slides: int,
+    ) -> tuple[str, list[tuple[str, str]], str]:
+        """
+        Extract (cover_headline, middle_points[(headline, subtext)], cta_text) from title + body + user_idea.
+        Guarantees `target_slides - 2` distinct middle points without generic repetition.
+        """
+        clean_title = cls._clean_slide_title_text(title) or "Claves estratégicas que cambian tu ejecución"
+        raw_lines: list[str] = []
+        for block in re.split(r"\n+", (body or "").strip()):
+            line = block.strip()
+            if not line or line.startswith("#"):
+                continue
+            # Strip trailing hashtag cluster
+            line = re.sub(r"(?:\s+#\w+){2,}\s*$", "", line).strip()
+            if len(line) >= 12:
+                raw_lines.append(line)
+
+        cta_line = ""
+        cta_keywords = ("dm", "comenta", "escríbeme", "escribeme", "mensaje", "guarda", "sígueme", "sigueme", "comparte", "link", "enlace")
+        if raw_lines and any(k in raw_lines[-1].lower() for k in cta_keywords):
+            cta_line = raw_lines.pop(-1)
+
+        # Expand paragraphs into distinct points if we need more middle slides
+        needed_middle = max(1, target_slides - 2)
+        candidate_points: list[str] = []
+        for line in raw_lines:
+            cleaned = re.sub(r"^[💭🔎⚡💡👉🔥✅📌•\-\*→]+\s*", "", line).strip()
+            if not cleaned:
+                continue
+            if cleaned.lower().rstrip(" 👇.") == clean_title.lower().rstrip(" 👇."):
+                continue
+            if len(raw_lines) < needed_middle and len(cleaned) > 130:
+                sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if len(s.strip()) >= 18]
+                candidate_points.extend(sents)
+            else:
+                candidate_points.append(cleaned)
+
+        if user_idea and user_idea.strip() and len(candidate_points) < needed_middle:
+            idea_sents = [
+                s.strip()
+                for s in re.split(r"(?<=[.!?])\s+|\n+", user_idea.strip())
+                if len(s.strip()) >= 15
+            ]
+            for s in idea_sents:
+                if s not in candidate_points:
+                    candidate_points.append(s)
+
+        # Deduplicate preserving order
+        unique_points: list[str] = []
+        seen_norm: set[str] = set()
+        for pt in candidate_points:
+            norm = re.sub(r"\W+", "", pt.lower())[:48]
+            if norm and norm not in seen_norm:
+                seen_norm.add(norm)
+                unique_points.append(pt)
+
+        # Fallback complementary angles derived from clean_title if post body was ultra-short
+        angle_templates = [
+            (f"El cuello de botella oculto en {clean_title[:38].lower()}", "Dónde se pierde realmente el tiempo y el margen operativo cada semana."),
+            ("Diagnóstico real frente a intuición", "Lo que ocurre en la práctica diaria cuando escalas sin estructura repetible."),
+            ("La palanca que desbloquea el sistema", "Automatizar y estandarizar el flujo crítico antes de añadir más volumen."),
+            ("Contraste: proceso manual vs sistema limpio", "Menos fricción administrativa y más foco en decisiones de alto impacto."),
+            ("Cómo implementarlo paso a paso", "Empieza por la tarea más repetitiva y mide horas recuperadas desde el día 1."),
+            ("Error frecuente que frena resultados", "Intentar abarcar diez herramientas a la vez en lugar de consolidar un flujo único."),
+            ("Métrica clave de validación", "Evalúa impacto real en retención, respuesta y conversión cualificada."),
+            ("Resultado compuesto a 30 días", "Un sistema bien diseñado trabaja de forma predecible sin quemar al equipo."),
+        ]
+
+        middle_pairs: list[tuple[str, str]] = []
+        for idx in range(needed_middle):
+            if idx < len(unique_points):
+                pt = unique_points[idx]
+                # Split into short punchy headline + subtext
+                parts = re.split(r"[:—–\-]\s+|\.\s+", pt, maxsplit=1)
+                if len(parts) == 2 and 10 <= len(parts[0]) <= 68:
+                    hl = cls._clean_slide_title_text(parts[0])[:68]
+                    sub = parts[1].strip()[:140]
+                else:
+                    words = cls._clean_slide_title_text(pt).split()
+                    hl = " ".join(words[:8])[:64] + ("…" if len(words) > 8 else "")
+                    sub = pt[:140]
+                middle_pairs.append((hl, sub))
+            else:
+                tpl = angle_templates[(idx - len(unique_points)) % len(angle_templates)]
+                middle_pairs.append(tpl)
+
+        if not cta_line:
+            kw_match = re.search(r"[\"«']([A-ZÁÉÍÓÚÑ0-9]{3,16})[\"»']", body or "")
+            if kw_match:
+                kw = kw_match.group(1)
+                cta_line = f"Comenta «{kw}» o escríbeme por DM y te envío el recurso paso a paso."
+            else:
+                cta_line = "Guarda este carrusel y escríbeme por DM si quieres aplicarlo en tu negocio."
+
+        return clean_title[:72], middle_pairs, cta_line[:140]
+
+    @classmethod
+    def _visual_scene_for_concept(
+        cls,
+        concept_text: str,
+        slide_idx: int,
+        role: str,
+        user_idea: str | None = None,
+    ) -> tuple[str, str, str]:
+        """
+        Map Spanish concept + slide role + index to (focal_subject_en, lighting_en, composition_en)
+        so every slide gets a distinct, metaphorical high-craft scene.
+        """
+        low = f"{concept_text} {user_idea or ''}".lower()
+
+        # Domain-specific metaphorical props
+        domain_subject = ""
+        if any(k in low for k in ("whatsapp", "mensaje", "dm", "inbox", "chat", "coment")):
+            domain_subject = "translucent smoked-glass message cards converging into a single precision fiber-optic channel"
+        elif any(k in low for k in ("hora", "tiempo", "agenda", "reloj", "seman", "saturad")):
+            domain_subject = "an architectural brushed-titanium chronometer mechanism releasing a clean luminous cyan light beam"
+        elif any(k in low for k in ("fontaner", "electricist", "servicio", "oficio", "taller", "instalador", "pyme")):
+            domain_subject = "precision anodized industrial tools arranged in minimalist symmetry beside a sleek dark glass tablet console"
+        elif any(k in low for k in ("agente", "ia", "llm", "ollama", "automatiz", "n8n", "flujo", "workflow", "sistema")):
+            domain_subject = "interconnected obsidian geometric nodes linked by crisp cyan laser conduits and a warm amber core cube"
+        elif any(k in low for k in ("cliente", "venta", "lead", "embudo", "factur", "presupuest", "ingres")):
+            domain_subject = "an architectural stepped obsidian prism filtering scattered warm sparks into a focused cyan beam"
+        elif any(k in low for k in ("video", "reel", "guion", "camara", "cámara", "contenido", "hook", "gancho")):
+            domain_subject = "a cinema prime anamorphic lens barrel catching electric cyan and warm amber studio reflections"
+        elif any(k in low for k in ("dato", "métrica", "metrica", "analítica", "analitica", "ctr", "retenci")):
+            domain_subject = "sculptural dark-glass ascending bars with one standout glowing amber-cyan monolithic peak"
+
+        scene_archetypes = [
+            (
+                "a dramatic monolithic obsidian sculpture cracked open to reveal a precision glowing cyan crystalline core",
+                "high-contrast chiaroscuro rim lighting with electric cyan #22D3EE edge glow and subtle warm amber #F59E0B practical key light",
+                "heroic centered low-angle composition, 50mm f/1.8 prime lens, shallow depth of field, generous clean dark negative space in upper third",
+            ),
+            (
+                "a minimalist dark slate studio tabletop contrasting tangled matte cables on the left transforming into a single crisp glowing cyan optic line on the right",
+                "directional split studio lighting, cool cyan #22D3EE fill against deep obsidian #070B14 shadows with warm amber specular highlights",
+                "editorial overhead 45-degree isometric composition, 35mm rectilinear lens, razor-sharp focus, clean geometric balance",
+            ),
+            (
+                "precision interlocking matte-black brass and smoked-glass gears aligning around a luminous cyan axis",
+                "crisp volumetric side lighting with cyan #22D3EE and warm amber #F59E0B rim accents on brushed metal textures",
+                "macro architectural close-up, 85mm f/2.0 lens, shallow bokeh background in deep #070B14 obsidian",
+            ),
+            (
+                "an optical crystal prism resting on black basalt, refracting chaotic light into a single disciplined electric cyan trajectory",
+                "dramatic studio spotlight cutting through dark obsidian #070B14 atmosphere with subtle amber #F59E0B caustics",
+                "rule-of-thirds editorial still life, crisp reflections, ultra-clean minimalist framing",
+            ),
+            (
+                "a sleek architectural switch and tactile metal dial clicked into locked position with an amber-cyan indicator glow",
+                "moody product-photography rim lighting, obsidian #070B14 studio backdrop, soft cyan #22D3EE halo",
+                "tight eye-level industrial design shot, 60mm macro lens, crisp micro-contrast",
+            ),
+            (
+                "three levitating smoked-glass slabs stacked in ascending architectural harmony, illuminated from beneath by cyan light",
+                "clean edge-lit studio illumination in #070B14 obsidian space with warm amber #F59E0B accent reflections",
+                "three-quarter architectural perspective, balanced negative space, editorial magazine aesthetic",
+            ),
+            (
+                "a precision compass needle in brushed gunmetal locking onto true north with a glowing cyan and warm amber ring",
+                "focused top-down dramatic key light with subtle cyan #22D3EE rim highlights on dark obsidian slate",
+                "minimalist geometric close-up, crisp shadows, luxury editorial art direction",
+            ),
+            (
+                "a clean architectural bridge of luminous cyan glass spanning across a dark obsidian chasm toward a warm amber beacon",
+                "cinematic atmospheric rim light, deep #070B14 shadows, balanced cyan #22D3EE and amber #F59E0B glow",
+                "symmetrical wide editorial perspective with calm negative space",
+            ),
+        ]
+
+        if role == "HOOK_COVER":
+            base_subj, light, comp = scene_archetypes[0]
+            focal = f"{domain_subject} framed as {base_subj}" if domain_subject else base_subj
+            return focal, light, comp
+        if role == "CTA":
+            focal = (
+                "a minimalist matte-obsidian portal doorway and luminous cyan-amber key emblem inviting action on a sleek studio pedestal"
+                if not domain_subject
+                else f"a sleek matte-obsidian studio pedestal presenting a glowing cyan-amber key beside {domain_subject}"
+            )
+            light = "warm inviting amber #F59E0B key glow paired with crisp electric cyan #22D3EE rim light against deep #070B14 obsidian"
+            comp = "clean centered iconic closing shot, 50mm prime lens, generous calm dark margin for visual closure"
+            return focal, light, comp
+
+        arch_subj, light, comp = scene_archetypes[(slide_idx % (len(scene_archetypes) - 1)) + 1]
+        focal = f"{domain_subject}, styled with {arch_subj}" if domain_subject and slide_idx == 2 else (
+            arch_subj if slide_idx % 2 == 1 or not domain_subject else f"{arch_subj} echoing {domain_subject}"
+        )
+        return focal, light, comp
+
+    @classmethod
+    def build_provider_visual_prompt(
+        cls,
+        *,
+        headline: str,
+        subtext: str = "",
+        channel: str = "Instagram",
+        visual_type: str = "CAROUSEL",
+        provider: str = "z_image",
+        role: str = "SINGLE",
+        slide_number: int = 1,
+        total_slides: int = 1,
+        user_idea: str | None = None,
+    ) -> str:
+        """Build a provider-tailored visual prompt (zero HTTP calls, deterministic high craft)."""
+        prov = (provider or "z_image").strip().lower()
+        framing_en, ratio_code = cls._resolve_visual_framing(visual_type, channel)
+        focal_en, lighting_en, comp_en = cls._visual_scene_for_concept(
+            f"{headline} {subtext}", slide_number, role, user_idea=user_idea
+        )
+        idea_hint = ""
+        if user_idea and user_idea.strip():
+            clean_idea = re.sub(r"\s+", " ", user_idea.strip())[:140]
+            idea_hint = f" Inspired by visual concept: {clean_idea}."
+
+        if prov == "z_image":
+            return (
+                f"Editorial high-craft studio art photography for {channel} ({role.lower().replace('_', ' ')}), "
+                f"featuring {focal_en}.{idea_hint} "
+                f"{lighting_en}. {comp_en}, {framing_en} ({ratio_code}). "
+                f"Color palette: deep obsidian #070B14 background, electric cyan #22D3EE accents, subtle warm amber #F59E0B contrast. "
+                f"Ultra-crisp materials, tactile editorial realism, pure visual composition, "
+                f"no text overlays, no words, no letters, no watermarks, no gibberish letters."
+            )
+
+        slide_badge = (
+            f"Slide {slide_number}/{total_slides} ({role})"
+            if total_slides > 1
+            else f"{visual_type.upper()} for {channel}"
+        )
+        short_hl = cls._clean_slide_title_text(headline)[:68]
+        short_sub = re.sub(r"\s+", " ", (subtext or "").strip())[:120]
+        sub_clause = f" Supporting concise point: '{short_sub}'." if short_sub else ""
+        return (
+            f"Editorial minimalist {visual_type.lower()} design for {channel} ({slide_badge}), {framing_en} ({ratio_code}). "
+            f"Dark obsidian #070B14 studio canvas with electric cyan #22D3EE and warm amber #F59E0B Swiss-grid accents. "
+            f"Crisp Spanish headline badge: '{short_hl}'.{sub_clause} "
+            f"Central visual metaphor: {focal_en}.{idea_hint} "
+            f"High-contrast clean visual hierarchy, generous margins, zero clutter, no watermarks, no gibberish text."
+        )
+
+    @staticmethod
+    def _enforce_zimage_clean_prompt(prompt_text: str, framing_en: str) -> str:
+        """Ensure Z-Image-Turbo prompts never ask for embedded paragraphs and always carry anti-gibberish guards."""
+        cleaned = (prompt_text or "").strip()
+        lower = cleaned.lower()
+        guards: list[str] = []
+        if "#070b14" not in lower and "obsidian" not in lower:
+            guards.append("deep obsidian #070B14 studio palette with electric cyan #22D3EE and warm amber #F59E0B accents")
+        if framing_en.split()[0] not in lower:
+            guards.append(framing_en)
+        if "no text" not in lower and "no words" not in lower:
+            guards.append("no text overlays, no watermarks, no gibberish letters")
+        if guards:
+            cleaned = f"{cleaned.rstrip('. ')}. {', '.join(guards)}."
+        return cleaned
+
+    async def prepare_visual_prompts(
+        self,
+        title: str,
+        body: str,
+        channel: str = "Instagram",
+        visual_type: str = "CAROUSEL",
+        provider: str = "z_image",
+        mode: str = "single",
+        user_idea: str | None = None,
+        slide_count: int = 6,
+        creator_profile: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Prepare single or multi-slide carousel visual prompts using `visual_prompt_director` Skill + active LLM,
+        with a fast, high-craft deterministic skill-based fallback tailored per image engine.
+        """
+        eff_mode = "carousel_plan" if (mode or "").strip().lower() == "carousel_plan" else "single"
+        prov = (provider or "z_image").strip().lower()
+        ch = (channel or "Instagram").strip() or "Instagram"
+        vt = (visual_type or ("CAROUSEL" if eff_mode == "carousel_plan" else "INFOGRAPHIC")).strip().upper()
+        framing_en, ratio_code = self._resolve_visual_framing(vt, ch)
+
+        detected_slides = self._detect_explicit_slide_count(title, user_idea)
+        if eff_mode == "carousel_plan":
+            target_slides = detected_slides if detected_slides is not None else max(3, min(10, int(slide_count or 6)))
+        else:
+            target_slides = 1
+
+        cover_hl, middle_points, cta_text = self._extract_carousel_points(
+            title=title,
+            body=body,
+            user_idea=user_idea,
+            target_slides=max(3, target_slides) if eff_mode == "carousel_plan" else 3,
+        )
+
+        # Build deterministic baseline slides first (used if offline or if LLM omits/duplicates slides)
+        det_slides: list[dict[str, Any]] = []
+        if eff_mode == "single":
+            first_sub = middle_points[0][1] if middle_points else (body or "").strip()[:130]
+            single_prompt = self.build_provider_visual_prompt(
+                headline=cover_hl,
+                subtext=first_sub,
+                channel=ch,
+                visual_type=vt,
+                provider=prov,
+                role="HOOK_COVER",
+                slide_number=1,
+                total_slides=1,
+                user_idea=user_idea,
+            )
+            det_slides.append(
+                {
+                    "slide_number": 1,
+                    "role": "HOOK_COVER",
+                    "headline": cover_hl,
+                    "subtext": first_sub,
+                    "prompt": single_prompt,
+                }
+            )
+        else:
+            det_slides.append(
+                {
+                    "slide_number": 1,
+                    "role": "HOOK_COVER",
+                    "headline": cover_hl,
+                    "subtext": "Desliza para ver el desglose paso a paso →",
+                    "prompt": self.build_provider_visual_prompt(
+                        headline=cover_hl,
+                        subtext="Portada magnética de alto contraste",
+                        channel=ch,
+                        visual_type=vt,
+                        provider=prov,
+                        role="HOOK_COVER",
+                        slide_number=1,
+                        total_slides=target_slides,
+                        user_idea=user_idea,
+                    ),
+                }
+            )
+            for idx, (m_hl, m_sub) in enumerate(middle_points[: target_slides - 2], start=2):
+                role_label = "PROOF" if (idx == target_slides - 1 and target_slides >= 5) else "VALUE"
+                det_slides.append(
+                    {
+                        "slide_number": idx,
+                        "role": role_label,
+                        "headline": m_hl,
+                        "subtext": m_sub,
+                        "prompt": self.build_provider_visual_prompt(
+                            headline=m_hl,
+                            subtext=m_sub,
+                            channel=ch,
+                            visual_type=vt,
+                            provider=prov,
+                            role=role_label,
+                            slide_number=idx,
+                            total_slides=target_slides,
+                            user_idea=user_idea,
+                        ),
+                    }
+                )
+            cta_hl = "Siguiente paso: aplícalo hoy"
+            kw_m = re.search(r"[\"«']([A-ZÁÉÍÓÚÑ0-9]{3,16})[\"»']", f"{cta_text} {body or ''}")
+            if kw_m:
+                cta_hl = f"Comenta «{kw_m.group(1)}» o escríbeme por DM"
+            elif "dm" in cta_text.lower():
+                cta_hl = "Escríbeme por DM para implementarlo"
+            det_slides.append(
+                {
+                    "slide_number": target_slides,
+                    "role": "CTA",
+                    "headline": cta_hl,
+                    "subtext": cta_text,
+                    "prompt": self.build_provider_visual_prompt(
+                        headline=cta_hl,
+                        subtext=cta_text,
+                        channel=ch,
+                        visual_type=vt,
+                        provider=prov,
+                        role="CTA",
+                        slide_number=target_slides,
+                        total_slides=target_slides,
+                        user_idea=user_idea,
+                    ),
+                }
+            )
+
+        provider_instructions = (
+            "Motor destino: `z_image` (Z-Image-Turbo difusión local). Redacta TODOS los campos `prompt` en INGLÉS rico en dirección de arte "
+            "(sujeto focal metafórico concreto, objetos físicos, iluminación de estudio chiaroscuro, cámara/lente, paleta obsidiana #070B14 + cian #22D3EE + ámbar cálido #F59E0B, "
+            f"encuadre {ratio_code} `{framing_en}`), PROHIBIENDO texto incrustado (`no text overlays, no watermarks, no gibberish letters`)."
+            if prov == "z_image"
+            else f"Motor destino: `{prov}` (generación editorial multimodal con soporte tipográfico). Redacta prompts de diseño editorial / infografía limpia con jerarquía visual clara, badge de titular corto en español, estética estudio obsidiana #070B14 + cian #22D3EE + ámbar #F59E0B y composición {ratio_code} (`{framing_en}`)."
+        )
+
+        llm_user_prompt = (
+            f"Actúa como `visual_prompt_director` para una pieza visual en {ch} (tipo: {vt}, modo: {eff_mode}, total slides: {target_slides}).\n"
+            f"{provider_instructions}\n\n"
+            f"TÍTULO DEL POST: {title or cover_hl}\n"
+            f"CUERPO DEL POST:\n{(body or '').strip()[:2800]}\n"
+            f"IDEA VISUAL DEL CREADOR (opcional): {user_idea or 'Ninguna especificada; propón la mejor metáfora visual editorial.'}\n\n"
+            f"Reglas obligatorias:\n"
+            f"- Si modo es `carousel_plan`, genera exactamente {target_slides} slides: Slide 1 (`HOOK_COVER`), Slides 2..{max(2, target_slides - 1)} (`VALUE` o `PROOF`, un concepto distinto del post por slide, NUNCA repitas el mismo prompt genérico entre slides) y Slide {target_slides} (`CTA` alineado al cierre/DM).\n"
+            f"- Si modo es `single`, genera 1 slide en `slides` y pon su prompt como `prompt` principal.\n"
+            f"Devuelve EXCLUSIVAMENTE JSON válido con esta estructura exacta:\n"
+            '{"prompt": "...", "negative_prompt": "blurry, deformed, watermark, gibberish text, cluttered, neon slop, stock photo cliché", '
+            '"headline_suggestion": "...", "visual_notes": "...", '
+            '"slides": [{"slide_number": 1, "role": "HOOK_COVER", "headline": "...", "subtext": "...", "prompt": "..."}]}'
+        )
+
+        parsed, provider_used = await self._invoke_json(
+            "visual_prompt_director",
+            llm_user_prompt,
+            creator_profile=creator_profile,
+        )
+
+        slides_out: list[dict[str, Any]] = det_slides
+        headline_suggestion = cover_hl
+        visual_notes = (
+            f"Dirección de arte optimizada para {ch} ({ratio_code}) en motor "
+            f"{'Z-Image-Turbo (difusión limpia sin texto incrustado para superponer titular nítido)' if prov == 'z_image' else prov}: "
+            f"paleta obsidiana #070B14 + cian #22D3EE + ámbar #F59E0B"
+            + (f" · Plan narrativo de {target_slides} slides (Hook → Valor/Prueba → CTA)." if eff_mode == "carousel_plan" else ".")
+        )
+        negative_prompt = DEFAULT_VISUAL_NEGATIVE_PROMPT
+
+        if parsed and isinstance(parsed, dict):
+            raw_slides = parsed.get("slides")
+            if isinstance(raw_slides, list) and len(raw_slides) >= (target_slides if eff_mode == "carousel_plan" else 1):
+                built_llm_slides: list[dict[str, Any]] = []
+                seen_prompts: set[str] = set()
+                for idx in range(target_slides):
+                    item = raw_slides[idx] if idx < len(raw_slides) and isinstance(raw_slides[idx], dict) else {}
+                    fallback_item = det_slides[idx]
+                    expected_role = (
+                        "HOOK_COVER"
+                        if idx == 0
+                        else ("CTA" if eff_mode == "carousel_plan" and idx == target_slides - 1 else str(item.get("role") or fallback_item["role"]))
+                    )
+                    s_hl = str(item.get("headline") or fallback_item["headline"]).strip()[:80]
+                    s_sub = str(item.get("subtext") or item.get("subheadline") or fallback_item["subtext"]).strip()[:160]
+                    s_prompt = str(item.get("prompt") or "").strip()
+                    norm_p = re.sub(r"\W+", "", s_prompt.lower())
+                    if len(s_prompt) < 35 or norm_p in seen_prompts:
+                        s_prompt = fallback_item["prompt"]
+                        norm_p = re.sub(r"\W+", "", s_prompt.lower())
+                    if prov == "z_image":
+                        s_prompt = self._enforce_zimage_clean_prompt(s_prompt, framing_en)
+                    seen_prompts.add(norm_p)
+                    built_llm_slides.append(
+                        {
+                            "slide_number": idx + 1,
+                            "role": expected_role,
+                            "headline": s_hl,
+                            "subtext": s_sub,
+                            "prompt": s_prompt,
+                        }
+                    )
+                slides_out = built_llm_slides
+            elif eff_mode == "single" and isinstance(parsed.get("prompt"), str) and len(str(parsed["prompt"]).strip()) >= 35:
+                p_single = str(parsed["prompt"]).strip()
+                if prov == "z_image":
+                    p_single = self._enforce_zimage_clean_prompt(p_single, framing_en)
+                slides_out = [
+                    {
+                        "slide_number": 1,
+                        "role": "HOOK_COVER",
+                        "headline": str(parsed.get("headline_suggestion") or cover_hl).strip()[:80],
+                        "subtext": det_slides[0]["subtext"],
+                        "prompt": p_single,
+                    }
+                ]
+
+            if isinstance(parsed.get("headline_suggestion"), str) and parsed["headline_suggestion"].strip():
+                headline_suggestion = parsed["headline_suggestion"].strip()[:80]
+            elif slides_out:
+                headline_suggestion = slides_out[0]["headline"]
+
+            if isinstance(parsed.get("visual_notes"), str) and parsed["visual_notes"].strip():
+                visual_notes = parsed["visual_notes"].strip()[:400]
+
+            if isinstance(parsed.get("negative_prompt"), str) and parsed["negative_prompt"].strip():
+                negative_prompt = parsed["negative_prompt"].strip()[:300]
+
+        primary_prompt = slides_out[0]["prompt"] if slides_out else det_slides[0]["prompt"]
+
+        return {
+            "ok": True,
+            "mode": eff_mode,
+            "prompt": primary_prompt,
+            "negative_prompt": negative_prompt,
+            "headline_suggestion": headline_suggestion,
+            "visual_notes": visual_notes,
+            "skills_applied": list(VISUAL_DIRECTOR_SKILLS),
+            "engine_used": provider_used,
+            "slides": slides_out,
         }
 
     async def compute_embedding_hybrid(self, text: str, dims: int = 1536) -> list[float]:

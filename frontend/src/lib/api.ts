@@ -423,12 +423,45 @@ export const apiClient = {
 
   getZImageStatus: () => requestJson<ZImageStatusResponse>("/zimage/status"),
 
+  prepareVisualPrompt: (payload: {
+    title: string;
+    body: string;
+    channel?: string;
+    visual_type?: "CAROUSEL" | "IMAGE" | "INFOGRAPHIC" | "THUMBNAIL_9_16" | "THUMBNAIL_16_9";
+    provider?: "z_image" | "nano_banana" | "gpt_images" | "svg_local";
+    mode?: "single" | "carousel_plan";
+    user_idea?: string;
+    slide_count?: number;
+  }) =>
+    requestJson<{
+      ok: boolean;
+      mode: "single" | "carousel_plan";
+      prompt: string;
+      negative_prompt: string;
+      headline_suggestion: string;
+      visual_notes: string;
+      skills_applied: string[];
+      engine_used: string;
+      slides: Array<{
+        slide_number: number;
+        role: string;
+        headline: string;
+        subtext: string;
+        prompt: string;
+      }>;
+    }>("/social/prepare-visual-prompt", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   generateSocialVisual: (payload: {
     title: string;
     body: string;
+    channel?: string;
     visual_type: "INFOGRAPHIC" | "IMAGE";
     provider: "z_image" | "nano_banana" | "gpt_images" | "svg_local";
     prompt?: string;
+    auto_enhance_prompt?: boolean;
     author_name?: string;
     width?: number;
     height?: number;

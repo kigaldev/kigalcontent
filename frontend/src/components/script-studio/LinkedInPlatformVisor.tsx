@@ -124,6 +124,7 @@ export function LinkedInPlatformVisor({
   const [visualProvider, setVisualProvider] = useState<"z_image" | "svg_local" | "nano_banana" | "gpt_images">("z_image");
   const [visualType, setVisualType] = useState<"INFOGRAPHIC" | "IMAGE">("INFOGRAPHIC");
   const [visualPrompt, setVisualPrompt] = useState("");
+  const [preparingVisualPrompt, setPreparingVisualPrompt] = useState(false);
   const [generatingVisual, setGeneratingVisual] = useState(false);
   const [visualNote, setVisualNote] = useState<string | null>(null);
 
@@ -253,16 +254,62 @@ export function LinkedInPlatformVisor({
 
   const [activeSlide, setActiveSlide] = useState(0);
 
+  const handlePrepareVisualPrompt = async () => {
+    setPreparingVisualPrompt(true);
+    setVisualNote(null);
+    try {
+      const res = await apiClient.prepareVisualPrompt({
+        title: linkedInHook || projectTitle,
+        body: linkedInBody,
+        channel: "LinkedIn",
+        visual_type: visualType,
+        provider: visualProvider,
+        mode: "single",
+        user_idea: visualPrompt.trim() || undefined,
+      });
+      if (res.prompt) {
+        setVisualPrompt(res.prompt);
+      }
+      setVisualNote(`[${res.engine_used}] ${res.visual_notes}`);
+    } catch {
+      setVisualNote("No se pudo conectar con el servidor para preparar el prompt visual.");
+    } finally {
+      setPreparingVisualPrompt(false);
+    }
+  };
+
   const handleGenerateVisual = async () => {
     setGeneratingVisual(true);
     setVisualNote(null);
     try {
+      let effectivePrompt = visualPrompt.trim();
+      if (!effectivePrompt) {
+        try {
+          const prep = await apiClient.prepareVisualPrompt({
+            title: linkedInHook || projectTitle,
+            body: linkedInBody,
+            channel: "LinkedIn",
+            visual_type: visualType,
+            provider: visualProvider,
+            mode: "single",
+          });
+          if (prep.prompt) {
+            effectivePrompt = prep.prompt;
+            setVisualPrompt(prep.prompt);
+          }
+        } catch {
+          // Fallback to backend auto_enhance_prompt if offline
+        }
+      }
+
       const res = await apiClient.generateSocialVisual({
         title: linkedInHook || projectTitle,
         body: linkedInBody,
+        channel: "LinkedIn",
         visual_type: visualType,
         provider: visualProvider,
-        prompt: visualPrompt.trim() || undefined,
+        prompt: effectivePrompt || undefined,
+        auto_enhance_prompt: true,
         author_name: authorName,
       });
       onUpdateVisualAssetUrl(res.image_url);
@@ -932,24 +979,46 @@ export function LinkedInPlatformVisor({
                   </label>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                    Instrucción Visual (Opcional — si lo dejas vacío usa tu borrador actual)
-                  </label>
-                  <input
-                    type="text"
-                    value={visualPrompt}
-                    onChange={(e) => setVisualPrompt(e.target.value)}
-                    placeholder="Ej. Infografía limpia fondo oscuro comparando métricas vacías vs engagement real..."
-                    className="w-full rounded-lg bg-[#020306] border border-slate-700 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-400"
-                  />
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-[11px] font-semibold text-slate-300">
+                      Instrucción Visual (Opcional — si lo dejas vacío usa IA + Skills)
+                    </label>
+                    <span className="inline-flex items-center rounded-full border border-violet-400/35 bg-violet-500/15 px-2 py-0.5 text-[10px] font-mono text-violet-200">
+                      Skills: canvas-design · design-taste · prompt-engineer
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <textarea
+                      rows={2}
+                      value={visualPrompt}
+                      onChange={(e) => setVisualPrompt(e.target.value)}
+                      placeholder="Ej. Infografía limpia fondo oscuro comparando métricas vacías vs engagement real..."
+                      className="flex-1 rounded-lg bg-[#020306] border border-slate-700 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handlePrepareVisualPrompt()}
+                      disabled={preparingVisualPrompt || generatingVisual}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 disabled:opacity-50 text-xs font-semibold text-violet-100 transition shrink-0"
+                    >
+                      {preparingVisualPrompt ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : null}
+                      <span>
+                        {preparingVisualPrompt
+                          ? "Preparando..."
+                          : "🧠 Preparar Prompt (IA + Skills)"}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => void handleGenerateVisual()}
-                    disabled={generatingVisual}
+                    disabled={generatingVisual || preparingVisualPrompt}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-violet-600 to-cyan-600 hover:from-violet-500 hover:to-cyan-500 text-white text-xs font-bold transition shadow disabled:opacity-50"
                   >
                     {generatingVisual ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}

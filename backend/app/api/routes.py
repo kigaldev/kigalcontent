@@ -10,7 +10,7 @@ import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -2315,6 +2315,55 @@ async def polish_linkedin_draft_endpoint(
     )
 
 
+class PrepareVisualPromptRequest(BaseModel):
+    title: str = ""
+    body: str = ""
+    channel: str = "Instagram"
+    visual_type: str = "CAROUSEL"
+    provider: str = "z_image"
+    mode: Literal["single", "carousel_plan"] = "single"
+    user_idea: str | None = None
+    slide_count: int = Field(default=6, ge=2, le=12)
+
+
+@router.post("/social/prepare-visual-prompt")
+async def prepare_social_visual_prompt_endpoint(
+    body: PrepareVisualPromptRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Prepare single or carousel-plan visual prompts tailored to Z-Image-Turbo, Nano Banana, or GPT Images."""
+    llm_router = get_llm_router()
+    await llm_router.sync_from_db(db)
+    creator_row = (await db.execute(select(CreatorProfile).limit(1))).scalar_one_or_none()
+    profile_dict = (
+        {
+            "name": creator_row.creator_name,
+            "niche": creator_row.niche,
+            "ideal_customer_profile": creator_row.target_icp,
+            "project_context": creator_row.project_context,
+            "strategic_goals": creator_row.strategic_goals,
+            "communication_style": creator_row.communication_style,
+            "visual_style": creator_row.visual_style,
+            "content_pillars": creator_row.content_pillars,
+            "active_conversion_goal": creator_row.active_goal,
+            "conversion_goals_catalog": creator_row.conversion_goals_catalog,
+        }
+        if creator_row
+        else None
+    )
+    return await llm_router.prepare_visual_prompts(
+        title=body.title,
+        body=body.body,
+        channel=body.channel,
+        visual_type=body.visual_type,
+        provider=body.provider,
+        mode=body.mode,
+        user_idea=body.user_idea,
+        slide_count=body.slide_count,
+        creator_profile=profile_dict,
+    )
+
+
 @router.post("/social/generate-visual")
 async def generate_social_visual(
     payload: dict[str, Any],
@@ -2322,7 +2371,7 @@ async def generate_social_visual(
 ) -> dict[str, Any]:
     """
     Generate an infographic or editorial image for LinkedIn / social posts.
-    Supports Nano Banana (Gemini Imagen), GPT Images (OpenAI), or instant local SVG infographic rendering.
+    Supports Z-Image-Turbo (MiniPC GPU), Nano Banana (Gemini Imagen), GPT Images (OpenAI), or local SVG rendering.
     """
     import base64
     import html
@@ -2332,9 +2381,12 @@ async def generate_social_visual(
 
     title = str(payload.get("title") or "KigalContent").strip()
     body = str(payload.get("body") or "").strip()
+    channel = str(payload.get("channel") or "LinkedIn").strip() or "LinkedIn"
     visual_type = str(payload.get("visual_type") or "INFOGRAPHIC").upper()
     provider = str(payload.get("provider") or "svg_local").lower()
     custom_prompt = str(payload.get("prompt") or "").strip()
+    auto_enhance_prompt = bool(payload.get("auto_enhance_prompt", False))
+    user_idea = str(payload.get("user_idea") or "").strip() or None
 
     profile = await get_creator_profile(db)
     author_name = str(payload.get("author_name") or profile.name or "Kike Gallego")
@@ -2345,11 +2397,40 @@ async def generate_social_visual(
     if not key_points:
         key_points = ["Contenido diseñado desde el editor de KigalContent Studio."]
 
-    ai_prompt = custom_prompt or (
-        f"Editorial minimalist {visual_type.lower()} for LinkedIn in Spanish, dark navy & cyan Pro Studio aesthetic, "
-        f"clean typography, topic: '{title[:120]}'. Key concepts: {'; '.join(key_points[:3])}. "
-        f"No gibberish text, crisp modern geometric layout, 4:5 portrait."
-    )
+    llm_router = get_llm_router()
+    if custom_prompt:
+        ai_prompt = custom_prompt
+    elif auto_enhance_prompt:
+        await llm_router.sync_from_db(db)
+        prepared = await llm_router.prepare_visual_prompts(
+            title=title,
+            body=body,
+            channel=channel,
+            visual_type=visual_type,
+            provider=provider,
+            mode="single",
+            user_idea=user_idea,
+            creator_profile=profile.model_dump(mode="json") if profile else None,
+        )
+        ai_prompt = str(prepared.get("prompt") or "").strip()
+    elif provider == "z_image":
+        ai_prompt = llm_router.build_provider_visual_prompt(
+            headline=title[:120],
+            subtext="; ".join(key_points[:2]),
+            channel=channel,
+            visual_type=visual_type,
+            provider="z_image",
+            role="HOOK_COVER",
+            slide_number=1,
+            total_slides=1,
+            user_idea=user_idea,
+        )
+    else:
+        ai_prompt = (
+            f"Editorial minimalist {visual_type.lower()} for {channel} in Spanish, dark obsidian #070B14 & cyan #22D3EE Pro Studio aesthetic, "
+            f"clean typography, topic: '{title[:120]}'. Key concepts: {'; '.join(key_points[:3])}. "
+            f"No gibberish text, crisp modern geometric layout, 4:5 portrait."
+        )
 
     image_url: str | None = None
     used_provider = "svg_local"
@@ -2359,9 +2440,9 @@ async def generate_social_visual(
     gemini_key, _, _, _ = await _get_effective_social_credential(db, "gemini_nano_banana")
 
     if provider == "z_image":
-        llm_cfg = get_llm_router()._effective_settings()
+        llm_cfg = llm_router._effective_settings()
         default_w = 768
-        default_h = 960 if visual_type == "INFOGRAPHIC" else 768
+        default_h = 960 if visual_type in ("INFOGRAPHIC", "CAROUSEL") else 768
         req_w = int(payload.get("width") or default_w)
         req_h = int(payload.get("height") or default_h)
         req_steps = int(payload.get("steps") or 8)
@@ -3997,6 +4078,19 @@ async def test_llm_connection(
 async def list_loaded_skills() -> list[LoadedSkillAgentSpec]:
     """List canonical Markdown agent Skills loaded from claude-content-engine-skill/."""
     return get_llm_router().loader.list_loaded_skills()
+
+
+@router.get("/llm/skill-packs")
+async def list_loaded_skill_packs() -> dict[str, Any]:
+    """List curated domain specialist Skill Packs mapped across agents and visual prompt director."""
+    loader = get_llm_router().loader
+    packs = loader.list_skill_packs()
+    return {
+        "ok": True,
+        "count": len(packs),
+        "design_md_loaded": bool(loader._read_design_md(max_chars=256)),
+        "skill_packs": packs,
+    }
 
 
 # --- 9. n8n Automation Workflow Templates ---
