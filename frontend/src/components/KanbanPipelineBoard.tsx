@@ -16,6 +16,7 @@ import {
   Layers,
   Loader2,
   MessageSquare,
+  Pencil,
   PlaySquare,
   PlusCircle,
   Radio,
@@ -1354,23 +1355,43 @@ export function KanbanPipelineBoard({
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/10">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedProjectId(proj.id);
-                            navigateToTool(
-                              stageAction.tab,
-                              stageAction.publishingSubTab
-                                ? { publishingSubTab: stageAction.publishingSubTab }
-                                : undefined
-                            );
-                          }}
-                          className="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 inline-flex items-center gap-1 transition"
-                        >
-                          <Sparkles className="w-3 h-3" />
-                          <span>{stageAction.label}</span>
-                        </button>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedProjectId(proj.id);
+                              navigateToTool(
+                                stageAction.tab,
+                                stageAction.publishingSubTab
+                                  ? { publishingSubTab: stageAction.publishingSubTab }
+                                  : undefined
+                              );
+                            }}
+                            className="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 inline-flex items-center gap-1 transition"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>{stageAction.label}</span>
+                          </button>
+
+                          {proj.current_state !== "AUDITED_CLOSED_LOOP" && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedProjectId(proj.id);
+                                navigateToTool("publishing-hitl", {
+                                  publishingSubTab: "planner",
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-[10px] font-semibold text-emerald-200 border border-emerald-400/30 transition"
+                              title="Editar textos, imágenes y programación de esta publicación"
+                            >
+                              <Pencil className="w-2.5 h-2.5" />
+                              <span>Editar</span>
+                            </button>
+                          )}
+                        </div>
 
                         <div className="flex items-center gap-1.5">
                           {confirmDeleteId === proj.id ? (

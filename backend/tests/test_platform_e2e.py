@@ -1259,7 +1259,19 @@ class TestFastAPIEndToEnd:
                 async def fake_probe_ollama(self_router, base_url):
                     return {"reachable": True, "models": ["qwen3:14b"]}
 
-                with patch.object(HybridLLMRouter, "probe_ollama", new=fake_probe_ollama):
+                async def fake_ollama_stream(self_router, **kwargs):
+                    return json.dumps(
+                        {
+                            "hook": "Cuando el problema no es que te falten clientes",
+                            "post_body": "El verdadero cuello de botella no son los leads, sino tu proceso operativo.",
+                            "first_comment": "¿Cómo lo gestionas tú en tu pyme?",
+                            "hashtags": ["#Pymes", "#IA"],
+                        }
+                    )
+
+                with patch.object(HybridLLMRouter, "probe_ollama", new=fake_probe_ollama), patch.object(
+                    HybridLLMRouter, "_ollama_chat_stream", new=fake_ollama_stream
+                ):
                     polish_local = client.post(
                         "/api/v1/social/polish-linkedin",
                         json={
