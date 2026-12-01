@@ -1,6 +1,6 @@
 -r requirements.txt
 redis>=5.2.0
 celery>=5.4.0
-faster-whisper>=1.1.0
+faster-whisper>=1.2.1
 ctranslate2>=4.5.0
 torch>=2.4.0
