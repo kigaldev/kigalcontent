@@ -10,7 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import create_filtered_social_drafts, get_default_workspace, record_audit
+from app.api.deps import (
+    create_filtered_social_drafts,
+    get_creator_profile_row_or_default,
+    get_default_workspace,
+    record_audit,
+)
 from app.api.serializers import (
     build_script_response,
     serialize_project_summary,
@@ -44,6 +49,7 @@ from app.services.domain_engines import (
     compute_deterministic_embedding,
     generate_parametric_script,
 )
+from app.services.skill_llm_router import get_llm_router
 
 router = APIRouter()
 
@@ -96,13 +102,39 @@ async def create_project(
     initial_state = FSMState.RESEARCHED_TRIAGED if ice_res.threshold_met else FSMState.ARCHIVED
     asset_code = f"KC-{uuid.uuid4().hex[:5].upper()}"
 
-    blocks, ab_variants, cta_text = generate_parametric_script(
-        topic=body.working_title,
-        preset=body.target_duration,
-        goal=body.conversion_goal,
-    )
+    llm_provider_used = "deterministic"
     if body.auto_generate_script and ice_res.threshold_met:
+        llm_router = get_llm_router()
+        creator_row, profile_dict = await get_creator_profile_row_or_default(db)
+        effective_profile = profile_dict if creator_row is not None else None
+        topic_with_notes = (
+            f"{body.working_title} ({body.context_notes[:240]})"
+            if body.context_notes
+            else body.working_title
+        )
+        hooks_res, _hooks_provider = await llm_router.generate_hooks_with_skill(
+            concept_title=topic_with_notes,
+            impact=body.impact,
+            confidence=body.confidence,
+            ease=body.ease,
+            tam_classification=body.tam_classification,
+            creator_profile=effective_profile,
+        )
+        ice_res.hook_candidates = hooks_res.hook_candidates
+        blocks, ab_variants, cta_text = generate_parametric_script(
+            topic=body.working_title,
+            preset=body.target_duration,
+            goal=body.conversion_goal,
+        )
+        if blocks and ice_res.hook_candidates:
+            blocks[0].audio_voiceover = ice_res.hook_candidates[0].hook_text
         initial_state = FSMState.SCRIPTED_PACKAGED
+    else:
+        blocks, ab_variants, cta_text = generate_parametric_script(
+            topic=body.working_title,
+            preset=body.target_duration,
+            goal=body.conversion_goal,
+        )
 
     project = ContentProject(
         workspace_id=ws.id,

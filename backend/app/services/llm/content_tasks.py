@@ -115,8 +115,9 @@ async def generate_hooks_with_skill_task(
         return base, "deterministic"
 
     prompt = (
-        f"Propón 3 ganchos virales (0-3 segundos) en español para el concepto: '{concept_title}'.\n"
-        'Devuelve JSON: {"hooks": [{"category": "Contraintuitivo", "hook_text": "...", '
+        f"Propón 5 ganchos virales (0-3 segundos) en español de España, específicos y sin clichés, para el concepto: '{concept_title}'.\n"
+        "Incluye exactamente estas 5 categorías: Contrarian, Curiosidad, Dolor/Pérdida, Historia Personal, Lista Accionable.\n"
+        'Devuelve JSON: {"hooks": [{"category": "Contrarian", "hook_text": "...", '
         '"pattern_interrupt": "...", "estimated_hold_rate": 72.5}]}'
     )
     parsed, provider_used = await invoke_json("researcher_strategist", prompt, creator_profile)
@@ -129,7 +130,7 @@ async def generate_hooks_with_skill_task(
                     pattern_interrupt=str(h.get("pattern_interrupt") or "Zoom 115% + SFX"),
                     estimated_hold_rate=float(h.get("estimated_hold_rate") or 70.0),
                 )
-                for h in parsed["hooks"][:4]
+                for h in parsed["hooks"][:5]
             ]
             return base, provider_used
         except Exception as exc:

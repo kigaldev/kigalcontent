@@ -281,10 +281,12 @@ async def ingest_radar_matutino_idea(
         asset_code = f"KC-{uuid.uuid4().hex[:5].upper()}"
         initial_state = FSMState.SCRIPTED_PACKAGED
 
-        blocks, ab_variants, cta_text = generate_parametric_script(
+        blocks, ab_variants, cta_text, _script_provider = await router_llm.generate_structured_script(
             topic=body.concept_title,
             preset=body.target_duration,
             goal=body.conversion_goal,
+            wpm_rate=140,
+            creator_profile=profile_dict,
         )
 
         project = ContentProject(

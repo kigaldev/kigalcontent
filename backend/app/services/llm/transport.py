@@ -93,6 +93,16 @@ async def sync_overrides_from_db(db: Any, target_overrides: dict[str, Any]) -> N
             data = json.loads(raw_json)
             if isinstance(data, dict):
                 target_overrides.update(data)
+
+        gem_row = (
+            await db.execute(
+                select(SocialCredential).where(SocialCredential.channel == "gemini_nano_banana")
+            )
+        ).scalar_one_or_none()
+        if gem_row and gem_row.access_token:
+            gem_key = decrypt_secret(gem_row.access_token).strip()
+            if gem_key:
+                target_overrides["gemini_api_key"] = gem_key
     except Exception as exc:
         logger.warning("Could not sync LLM router config from DB: %s", exc)
 
@@ -174,23 +184,28 @@ async def stream_ollama_chat(
     system_prompt: str,
     user_prompt: str,
     temperature: float | None = 0.4,
+    num_predict: int = 750,
 ) -> str:
     """Stream Ollama /api/chat tokens so Cloudflare Tunnel never hits its 100s idle timeout."""
+    options: dict[str, Any] = {"num_predict": num_predict}
+    if temperature is not None:
+        options["temperature"] = temperature
+
     payload: dict[str, Any] = {
         "model": model_name,
         "stream": True,
         "think": False,
         "format": "json",
+        "keep_alive": "30m",
+        "options": options,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
     }
-    if temperature is not None:
-        payload["options"] = {"temperature": temperature}
 
     chunks: list[str] = []
-    timeout = httpx.Timeout(connect=15.0, read=120.0, write=15.0, pool=15.0)
+    timeout = httpx.Timeout(connect=10.0, read=45.0, write=15.0, pool=15.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         async with client.stream(
             "POST",
@@ -283,3 +298,38 @@ async def invoke_openai_compatible_json(
         choices = resp.json().get("choices", [])
         content = choices[0].get("message", {}).get("content", "") if choices else ""
         return extract_json_object(content)
+
+
+async def invoke_gemini_json(
+    *,
+    api_key: str,
+    system_prompt: str,
+    user_prompt: str,
+    model: str = "gemini-2.5-flash",
+) -> dict[str, Any] | None:
+    """Invoke Google Gemini REST API with JSON output mode as cloud fallback."""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    async with httpx.AsyncClient(timeout=35.0) as client:
+        resp = await client.post(
+            url,
+            headers={
+                "x-goog-api-key": api_key,
+                "Content-Type": "application/json",
+            },
+            json={
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "temperature": 0.4,
+                },
+            },
+        )
+        if resp.status_code != 200:
+            return None
+        candidates = resp.json().get("candidates", [])
+        if not candidates:
+            return None
+        parts = candidates[0].get("content", {}).get("parts", [])
+        text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+        return extract_json_object(text)

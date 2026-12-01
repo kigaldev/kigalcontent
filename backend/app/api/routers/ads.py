@@ -42,6 +42,7 @@ from app.services.domain_engines import (
 )
 from app.services.linkedin_ads import LinkedInAdLibraryClient, generate_linkedin_b2b_ads_spec
 from app.services.publishing_scheduler import resolve_effective_social_credential
+from app.services.skill_llm_router import get_llm_router
 from app.services.social_connectors import SocialCopyCraftEngine, validate_preflight
 
 router = APIRouter()
@@ -264,6 +265,44 @@ async def generate_ads_campaign(
             ],
         ),
     ]
+
+    llm_router = get_llm_router()
+    ad_prompt = (
+        f"Redacta 3 variantes de anuncio de alto rendimiento en español de España para:\n"
+        f"- Tema/Oferta: {topic}\n"
+        f"- Recurso/Lead Magnet: {lm_title} (keyword DM: {keyword})\n"
+        f"- Cliente Ideal (ICP): {icp}\n"
+        f"- Nicho: {niche}\n"
+        f"- Objetivo: {body.objective}\n\n"
+        "Ángulos obligatorios en orden: 1) Dolor Operativo (PAS), 2) Autoridad y Prueba Real, 3) Demo Contraintuitiva.\n"
+        'Devuelve JSON: {"variants": [{"primary_text": "...", "headline": "<=40 chars", '
+        '"description": "<=125 chars", "hook_on_screen": "TEXTO CORTO MAYUS", "hook_voiceover": "frase 0-3s"}]}'
+    )
+    ad_parsed, _ad_provider = await llm_router._invoke_json(
+        "publisher_distributor",
+        ad_prompt,
+        profile.model_dump() if hasattr(profile, "model_dump") else None,
+    )
+    if ad_parsed and isinstance(ad_parsed.get("variants"), list):
+        for idx, ai_v in enumerate(ad_parsed["variants"][: len(variants)]):
+            if not isinstance(ai_v, dict):
+                continue
+            pt = str(ai_v.get("primary_text") or "").strip()
+            hl = str(ai_v.get("headline") or "").strip()
+            desc = str(ai_v.get("description") or "").strip()
+            if pt:
+                variants[idx].primary_text = pt
+            if hl:
+                variants[idx].headline = fit_char_limit(hl, 40)
+            if desc:
+                variants[idx].description = fit_char_limit(desc, 125)
+            if variants[idx].remotion_916_storyboard:
+                h_os = str(ai_v.get("hook_on_screen") or "").strip()
+                h_vo = str(ai_v.get("hook_voiceover") or "").strip()
+                if h_os:
+                    variants[idx].remotion_916_storyboard[0]["on_screen_text"] = h_os[:60]
+                if h_vo:
+                    variants[idx].remotion_916_storyboard[0]["audio_voiceover"] = h_vo[:220]
 
     topic_short = fit_char_limit(topic, 18)
     niche_short = fit_char_limit(niche, 24)

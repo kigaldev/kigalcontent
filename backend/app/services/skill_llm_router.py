@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from typing import Any
 
@@ -40,6 +41,7 @@ from app.services.llm.skill_loader import (
 from app.services.llm.transport import (
     extract_json_object as _extract_json_object,
     invoke_anthropic_json,
+    invoke_gemini_json,
     invoke_openai_compatible_json,
     load_runtime_overrides,
     ollama_headers,
@@ -96,6 +98,12 @@ class HybridLLMRouter:
             "openai_compatible_base_url": str(ov.get("openai_compatible_base_url") or s.openai_compatible_base_url).rstrip("/"),
             "openai_compatible_model": str(ov.get("openai_compatible_model") or s.openai_compatible_model),
             "openai_compatible_api_key": str(ov.get("openai_compatible_api_key") or s.openai_compatible_api_key or ""),
+            "gemini_api_key": str(
+                ov.get("gemini_api_key")
+                or os.environ.get("GEMINI_API_KEY")
+                or os.environ.get("GOOGLE_API_KEY")
+                or ""
+            ),
         }
 
     @staticmethod
@@ -326,7 +334,7 @@ class HybridLLMRouter:
             return None, "deterministic"
 
         system_prompt = self.loader.build_agent_system_prompt(agent_id, creator_profile)
-        attempts = ["ollama", "anthropic", "openai_compatible"] if mode == "auto" else [mode]
+        attempts = ["ollama", "gemini", "anthropic", "openai_compatible"] if mode == "auto" else [mode]
 
         for provider in attempts:
             if provider == "ollama":
@@ -349,6 +357,18 @@ class HybridLLMRouter:
                             return parsed, f"ollama:{model_name}"
                 except Exception as exc:
                     logger.warning("Ollama inference fallback triggered: %s", sanitize_upstream_error(exc))
+
+            elif provider == "gemini" and cfg.get("gemini_api_key"):
+                try:
+                    parsed = await invoke_gemini_json(
+                        api_key=cfg["gemini_api_key"],
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                    )
+                    if parsed:
+                        return parsed, "gemini:gemini-2.5-flash"
+                except Exception as exc:
+                    logger.warning("Gemini inference fallback triggered: %s", sanitize_upstream_error(exc))
 
             elif provider == "anthropic" and cfg["anthropic_api_key"]:
                 try:
