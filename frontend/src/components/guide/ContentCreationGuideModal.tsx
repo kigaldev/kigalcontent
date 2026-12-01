@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   ArrowRight,
   BarChart3,
@@ -71,7 +72,18 @@ export function ContentCreationGuideModal({
     setSelectedProjectId,
     selectedDetail,
     creatorProfile,
-  } = useEngineStore();
+  } = useEngineStore(
+    useShallow((s) => ({
+      isCreationGuideOpen: s.isCreationGuideOpen,
+      setCreationGuideOpen: s.setCreationGuideOpen,
+      navigateToTool: s.navigateToTool,
+      projects: s.projects,
+      selectedProjectId: s.selectedProjectId,
+      setSelectedProjectId: s.setSelectedProjectId,
+      selectedDetail: s.selectedDetail,
+      creatorProfile: s.creatorProfile,
+    }))
+  );
 
   const activeProject =
     projects.find((p) => p.id === selectedProjectId) ?? selectedDetail?.project ?? null;

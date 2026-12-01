@@ -1,8 +1,11 @@
 # Secretos: nunca a git
 .env
 .env.*
-!.env.example
 proyectos/*/.env
+proyectos/*/.env.*
+!.env.example
+!**/.env.example
+!proyectos/*/.env.example
 
 # Herramientas de terceros con su propio repositorio git
 HookLab/
@@ -13,12 +16,21 @@ motion-architect/
 node_modules/
 .venv/
 meta/ig.log
+*.log
+*.log.*
+
+# OS
+.DS_Store
+Thumbs.db
 
 # Medios pesados (viven en la carpeta, no en git)
 *.mp4
 *.mov
 *.wav
 *.mp3
+*.webm
+*.mkv
+*.m4a
 *.zip
 proyectos/*/brutos/
 

@@ -1071,5 +1071,65 @@ class PublishingCalendarResponse(BaseModel):
     timezone: str = "Europe/Madrid"
 
 
+class PrepareVisualPromptRequest(BaseModel):
+    title: str = ""
+    body: str = ""
+    channel: str = "Instagram"
+    visual_type: str = "CAROUSEL"
+    provider: str = "z_image"
+    mode: Literal["single", "carousel_plan"] = "single"
+    user_idea: str | None = None
+    slide_count: int = Field(default=6, ge=2, le=12)
+
+
+class ManualAnalyticsSnapshotRequest(BaseModel):
+    project_id: UUID
+    social_post_id: UUID | None = None
+    channel: str = "LinkedIn"
+    canonical_url: str | None = None
+    window_type: str = "7d"
+    view_count: int = Field(..., ge=0)
+    likes: int = Field(default=0, ge=0)
+    comments: int = Field(default=0, ge=0)
+    shares: int = Field(default=0, ge=0)
+    hold_rate_3s: float | None = Field(default=None, ge=0, le=100)
+    completion_rate: float | None = Field(default=None, ge=0, le=100)
+
+
+class N8nConnectionPayload(BaseModel):
+    base_url: str = Field(..., min_length=4, max_length=300)
+    api_key: str | None = Field(default=None, max_length=2000)
+
+
+class ReelsInspirationRequest(BaseModel):
+    project_id: str | None = None
+    topic: str | None = None
+    hashtags: list[str] = Field(default_factory=list)
+    limit: int = Field(default=5, ge=1, le=12)
+
+
+class PublishingMediaUploadRequest(BaseModel):
+    filename: str = Field(default="slide.jpg", max_length=200)
+    content_type: str = Field(default="image/jpeg", max_length=100)
+    data_base64: str = Field(..., min_length=16)
+
+
+class InspirationCreateRequest(BaseModel):
+    title: str = Field(..., min_length=2, max_length=255)
+    media_type: str = Field(default="reel_video", max_length=40)
+    source_url: str | None = None
+    thumbnail_url: str | None = None
+    preview_image_base64: str | None = None
+    what_i_like: str = ""
+    apply_to_future: bool = True
+
+
+class InspirationUpdateRequest(BaseModel):
+    title: str | None = None
+    what_i_like: str | None = None
+    apply_to_future: bool | None = None
+
+
+
 
 

@@ -23,7 +23,6 @@ export type ActiveStudioTab =
 export type PublishingSubTab =
   | "planner"
   | "copy-native"
-  | "autolists"
   | "kigalchat-dm"
   | "hitl-audit";
 

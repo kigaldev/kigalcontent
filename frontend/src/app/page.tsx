@@ -1,6 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   Activity,
   AlertCircle,
@@ -39,19 +41,68 @@ import {
 } from "@/store/useEngineStore";
 import { StudioTopBar } from "@/components/navigation/StudioTopBar";
 import { StudioNavigationDrawer } from "@/components/navigation/StudioNavigationDrawer";
-import { ContentCreationGuideModal } from "@/components/guide/ContentCreationGuideModal";
 import { KanbanPipelineBoard } from "@/components/KanbanPipelineBoard";
-import { ScriptStudioView } from "@/components/ScriptStudioView";
-import { MobileSafeZoneSimulator } from "@/components/MobileSafeZoneSimulator";
-import { PublishingAndHitlView } from "@/components/PublishingAndHitlView";
-import { AdsCampaignStudioView } from "@/components/AdsCampaignStudioView";
-import { ClosedLoopAnalyticsView } from "@/components/ClosedLoopAnalyticsView";
-import { CreatorProfileModal } from "@/components/CreatorProfileModal";
 import type { CreatorModalTab } from "@/components/ProfileBubbleMenu";
-import { BackendStatusModal } from "@/components/BackendStatusModal";
-import { N8nWorkflowsHub } from "@/components/N8nWorkflowsHub";
-import { InspirationBankView } from "@/components/InspirationBankView";
-import { SocialCredentialsSettings } from "@/components/SocialCredentialsSettings";
+
+function TabGlassSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      className="min-h-[420px] rounded-2xl border border-white/10 bg-white/[0.03] backdrop-blur-md animate-pulse"
+    />
+  );
+}
+
+const ScriptStudioView = dynamic(
+  () => import("@/components/ScriptStudioView").then((m) => m.ScriptStudioView),
+  { ssr: false, loading: () => <TabGlassSkeleton /> }
+);
+const MobileSafeZoneSimulator = dynamic(
+  () => import("@/components/MobileSafeZoneSimulator").then((m) => m.MobileSafeZoneSimulator),
+  { ssr: false, loading: () => <TabGlassSkeleton /> }
+);
+const PublishingAndHitlView = dynamic(
+  () => import("@/components/PublishingAndHitlView").then((m) => m.PublishingAndHitlView),
+  { ssr: false, loading: () => <TabGlassSkeleton /> }
+);
+const AdsCampaignStudioView = dynamic(
+  () => import("@/components/AdsCampaignStudioView").then((m) => m.AdsCampaignStudioView),
+  { ssr: false, loading: () => <TabGlassSkeleton /> }
+);
+const ClosedLoopAnalyticsView = dynamic(
+  () => import("@/components/ClosedLoopAnalyticsView").then((m) => m.ClosedLoopAnalyticsView),
+  { ssr: false, loading: () => <TabGlassSkeleton /> }
+);
+const N8nWorkflowsHub = dynamic(
+  () => import("@/components/N8nWorkflowsHub").then((m) => m.N8nWorkflowsHub),
+  { ssr: false, loading: () => <TabGlassSkeleton /> }
+);
+const InspirationBankView = dynamic(
+  () => import("@/components/InspirationBankView").then((m) => m.InspirationBankView),
+  { ssr: false, loading: () => <TabGlassSkeleton /> }
+);
+const SocialCredentialsSettings = dynamic(
+  () =>
+    import("@/components/SocialCredentialsSettings").then(
+      (m) => m.SocialCredentialsSettings
+    ),
+  { ssr: false, loading: () => <TabGlassSkeleton /> }
+);
+const ContentCreationGuideModal = dynamic(
+  () =>
+    import("@/components/guide/ContentCreationGuideModal").then(
+      (m) => m.ContentCreationGuideModal
+    ),
+  { ssr: false }
+);
+const CreatorProfileModal = dynamic(
+  () => import("@/components/CreatorProfileModal").then((m) => m.CreatorProfileModal),
+  { ssr: false }
+);
+const BackendStatusModal = dynamic(
+  () => import("@/components/BackendStatusModal").then((m) => m.BackendStatusModal),
+  { ssr: false }
+);
 
 interface ToolMeta {
   title: string;
@@ -77,7 +128,7 @@ const TOOL_META: Record<ActiveStudioTab, ToolMeta> = {
   },
   "publishing-hitl": {
     title: "Distribución y Crecimiento",
-    description: "Planificador visual, autolistas, KigalChat Auto-DM y publicación directa.",
+    description: "Planificador visual, KigalChat Auto-DM y publicación directa.",
     icon: Send,
   },
   "ads-studio": {
@@ -188,6 +239,7 @@ export default function KigalContentStudioPage() {
     setActiveTab,
     setConnectionsSubTab,
     setNavDrawerOpen,
+    isCreationGuideOpen,
     setCreationGuideOpen,
     navigateToTool,
     backendOnline,
@@ -198,7 +250,6 @@ export default function KigalContentStudioPage() {
     setSelectedProjectId,
     selectedDetail,
     setSelectedDetail,
-    creatorProfile,
     setCreatorProfile,
     setAuditLogs,
     setAnalytics,
@@ -206,7 +257,33 @@ export default function KigalContentStudioPage() {
     pushLiveEvent,
     toastMessage,
     clearToast,
-  } = useEngineStore();
+  } = useEngineStore(
+    useShallow((s) => ({
+      activeTab: s.activeTab,
+      connectionsSubTab: s.connectionsSubTab,
+      setActiveTab: s.setActiveTab,
+      setConnectionsSubTab: s.setConnectionsSubTab,
+      setNavDrawerOpen: s.setNavDrawerOpen,
+      isCreationGuideOpen: s.isCreationGuideOpen,
+      setCreationGuideOpen: s.setCreationGuideOpen,
+      navigateToTool: s.navigateToTool,
+      backendOnline: s.backendOnline,
+      setBackendOnline: s.setBackendOnline,
+      projects: s.projects,
+      setProjects: s.setProjects,
+      selectedProjectId: s.selectedProjectId,
+      setSelectedProjectId: s.setSelectedProjectId,
+      selectedDetail: s.selectedDetail,
+      setSelectedDetail: s.setSelectedDetail,
+      setCreatorProfile: s.setCreatorProfile,
+      setAuditLogs: s.setAuditLogs,
+      setAnalytics: s.setAnalytics,
+      liveEvents: s.liveEvents,
+      pushLiveEvent: s.pushLiveEvent,
+      toastMessage: s.toastMessage,
+      clearToast: s.clearToast,
+    }))
+  );
 
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [profileModalTab, setProfileModalTab] = useState<CreatorModalTab>("general");
@@ -214,6 +291,11 @@ export default function KigalContentStudioPage() {
   const [createIdeaSignal, setCreateIdeaSignal] = useState(0);
 
   const isBootstrappingRef = useRef(false);
+  const lastFetchedProjectIdRef = useRef<string | null>(null);
+  const loadedAuxTabsRef = useRef<{ audit: boolean; analytics: boolean }>({
+    audit: false,
+    analytics: false,
+  });
 
   const activeProject =
     projects.find((p) => p.id === selectedProjectId) ?? selectedDetail?.project ?? null;
@@ -246,18 +328,24 @@ export default function KigalContentStudioPage() {
         await apiClient.health();
         setBackendOnline(true);
 
-        const [fetchedProjects, fetchedProfile, fetchedLogs, fetchedAnalytics] =
-          await Promise.all([
-            apiClient.listProjects(),
-            apiClient.getCreatorProfile(),
-            apiClient.listAuditLogs(),
-            apiClient.getAnalyticsOverview(),
-          ]);
+        const [fetchedProjects, fetchedProfile] = await Promise.all([
+          apiClient.listProjects(),
+          apiClient.getCreatorProfile(),
+        ]);
 
         setProjects(fetchedProjects);
         setCreatorProfile(fetchedProfile);
-        setAuditLogs(fetchedLogs);
-        setAnalytics(fetchedAnalytics);
+
+        // Refresh aux datasets only if already visited or currently active
+        const currentTab = useEngineStore.getState().activeTab;
+        if (currentTab === "publishing-hitl" || loadedAuxTabsRef.current.audit) {
+          loadedAuxTabsRef.current.audit = true;
+          apiClient.listAuditLogs().then(setAuditLogs).catch(() => {});
+        }
+        if (currentTab === "analytics-rmta" || loadedAuxTabsRef.current.analytics) {
+          loadedAuxTabsRef.current.analytics = true;
+          apiClient.getAnalyticsOverview().then(setAnalytics).catch(() => {});
+        }
 
         const candidateId =
           explicitProjectId ?? useEngineStore.getState().selectedProjectId;
@@ -266,12 +354,14 @@ export default function KigalContentStudioPage() {
           : fetchedProjects[0]?.id;
 
         if (targetId) {
+          const detail = await apiClient.getProjectDetail(targetId);
+          lastFetchedProjectIdRef.current = targetId;
           if (targetId !== useEngineStore.getState().selectedProjectId) {
             setSelectedProjectId(targetId);
           }
-          const detail = await apiClient.getProjectDetail(targetId);
           setSelectedDetail(detail);
         } else {
+          lastFetchedProjectIdRef.current = null;
           setSelectedProjectId(null);
           setSelectedDetail(null);
         }
@@ -318,9 +408,22 @@ export default function KigalContentStudioPage() {
     void loadWorkspaceData();
   }, [loadWorkspaceData]);
 
-  // Sync selected project detail
+  // Lazy-fetch audit logs & analytics only when those tabs are opened
+  useEffect(() => {
+    if (!backendOnline) return;
+    if (activeTab === "publishing-hitl" && !loadedAuxTabsRef.current.audit) {
+      loadedAuxTabsRef.current.audit = true;
+      apiClient.listAuditLogs().then(setAuditLogs).catch(() => {});
+    } else if (activeTab === "analytics-rmta" && !loadedAuxTabsRef.current.analytics) {
+      loadedAuxTabsRef.current.analytics = true;
+      apiClient.getAnalyticsOverview().then(setAnalytics).catch(() => {});
+    }
+  }, [activeTab, backendOnline, setAnalytics, setAuditLogs]);
+
+  // Sync selected project detail without duplicate boot request or projects-mutation loops
   useEffect(() => {
     if (!selectedProjectId) return;
+    if (lastFetchedProjectIdRef.current === selectedProjectId) return;
     let cancelled = false;
 
     async function syncDetail() {
@@ -329,6 +432,7 @@ export default function KigalContentStudioPage() {
         try {
           const detail = await apiClient.getProjectDetail(selectedProjectId);
           if (!cancelled) {
+            lastFetchedProjectIdRef.current = selectedProjectId;
             setSelectedDetail(detail);
           }
           return;
@@ -336,7 +440,9 @@ export default function KigalContentStudioPage() {
           // fallback below
         }
       }
-      const matched = projects.find((p) => p.id === selectedProjectId);
+      const matched = useEngineStore
+        .getState()
+        .projects.find((p) => p.id === selectedProjectId);
       if (matched && !cancelled) {
         setSelectedDetail(buildEmptyProjectDetail(matched));
       }
@@ -346,12 +452,14 @@ export default function KigalContentStudioPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedProjectId, backendOnline, projects, setSelectedDetail]);
+  }, [selectedProjectId, backendOnline, setSelectedDetail]);
 
-  // WebSocket telemetry feed
+  // WebSocket telemetry feed (skip when running through same-origin HTTP proxy without direct WS URL)
   useEffect(() => {
     if (!backendOnline || typeof window === "undefined") return;
-    const wsUrl = apiClient.apiBase.replace(/^http/, "ws") + "/ws/events";
+    const base = apiClient.apiBase;
+    if (!base || !/^https?:\/\//i.test(base)) return;
+    const wsUrl = base.replace(/^http/i, "ws") + "/ws/events";
     let socket: WebSocket | null = null;
 
     try {
@@ -432,10 +540,12 @@ export default function KigalContentStudioPage() {
       />
 
       {/* Interactive Step-by-Step Guide Modal */}
-      <ContentCreationGuideModal
-        onOpenProfile={handleOpenProfile}
-        onCreateNewIdea={handleCreateNewIdea}
-      />
+      {isCreationGuideOpen && (
+        <ContentCreationGuideModal
+          onOpenProfile={handleOpenProfile}
+          onCreateNewIdea={handleCreateNewIdea}
+        />
+      )}
 
       {/* Main Workspace Area */}
       <main className="mx-auto w-full max-w-[1640px] flex-1 px-4 py-5 sm:px-6 space-y-5">
@@ -596,22 +706,26 @@ export default function KigalContentStudioPage() {
       </main>
 
       {/* Creator Context Engine Profile Modal (Paso 0) */}
-      <CreatorProfileModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        initialTab={profileModalTab}
-      />
+      {isProfileModalOpen && (
+        <CreatorProfileModal
+          isOpen={isProfileModalOpen}
+          onClose={() => setIsProfileModalOpen(false)}
+          initialTab={profileModalTab}
+        />
+      )}
 
       {/* Backend Connection Diagnostics & Custom URL Modal */}
-      <BackendStatusModal
-        isOpen={isBackendModalOpen}
-        onClose={() => setIsBackendModalOpen(false)}
-        onReconnected={() => {
-          setIsBackendModalOpen(false);
-          void loadWorkspaceData(selectedProjectId ?? undefined);
-        }}
-        backendOnline={backendOnline}
-      />
+      {isBackendModalOpen && (
+        <BackendStatusModal
+          isOpen={isBackendModalOpen}
+          onClose={() => setIsBackendModalOpen(false)}
+          onReconnected={() => {
+            setIsBackendModalOpen(false);
+            void loadWorkspaceData(selectedProjectId ?? undefined);
+          }}
+          backendOnline={backendOnline}
+        />
+      )}
 
       {/* Toast Notification Banner */}
       {toastMessage && (

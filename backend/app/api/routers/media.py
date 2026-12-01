@@ -1,0 +1,247 @@
+"""Media Pipeline, S3 Multipart & Google Drive Ingestion router."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import record_audit
+from app.api.ws import broadcaster
+from app.core.config import get_settings
+from app.core.url_safety import ensure_path_within, sanitize_upstream_error
+from app.db.session import get_db
+from app.models.entities import ContentProject, Script, VideoAsset
+from app.schemas.contracts import (
+    FSMState,
+    GoogleDriveFileItem,
+    GoogleDriveImportRequest,
+    GoogleDriveScanRequest,
+    GoogleDriveScanResponse,
+    MediaProcessRequest,
+    MediaQCReport,
+    S3MultipartInitRequest,
+    S3MultipartInitResponse,
+)
+from app.services.google_drive import GoogleDriveService
+from app.services.storage_s3 import ObjectStorageService
+from app.workers.media_pipeline import run_full_media_pipeline
+
+router = APIRouter()
+
+
+@router.post("/media/s3/multipart-init", response_model=S3MultipartInitResponse)
+async def init_s3_multipart(body: S3MultipartInitRequest) -> S3MultipartInitResponse:
+    storage = ObjectStorageService()
+    res = await asyncio.to_thread(
+        storage.initiate_multipart_upload,
+        project_id=str(body.project_id),
+        filename=body.filename,
+        content_type=body.content_type,
+        part_count=body.part_count,
+    )
+    return S3MultipartInitResponse(**res)
+
+
+@router.post("/media/process", response_model=MediaQCReport)
+async def process_media_endpoint(
+    body: MediaProcessRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MediaQCReport:
+    project = (await db.execute(select(ContentProject).where(ContentProject.id == body.project_id))).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    script = (
+        await db.execute(
+            select(Script).where(Script.project_id == project.id).order_by(desc(Script.script_version)).limit(1)
+        )
+    ).scalar_one_or_none()
+    script_hint = None
+    if script and script.two_column_blocks:
+        script_hint = " ".join(b.get("audio_voiceover", "") for b in script.two_column_blocks[:2]).strip()
+
+    settings = get_settings()
+    try:
+        report = await asyncio.to_thread(
+            run_full_media_pipeline,
+            project_id=str(project.id),
+            raw_media_url=body.raw_media_url,
+            script_text_hint=script_hint,
+            silence_noise_db=body.silence_noise_db,
+            min_silence_duration_sec=body.min_silence_duration_sec,
+            target_lufs=body.target_lufs,
+            subtitle_y_percent=body.subtitle_y_percent,
+            generate_demo_source_if_missing=body.generate_demo_source_if_missing,
+            target_platform_signature=body.target_platform_signature,
+            allowed_root=settings.media_workspace_dir / "raw",
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="No se encuentra el vídeo original. Súbelo o indica una ruta válida antes de procesarlo.",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    asset = VideoAsset(
+        project_id=project.id,
+        raw_media_url=report.raw_media_url,
+        master_media_url=report.master_media_url,
+        thumbnail_a_url=report.thumbnail_a_url,
+        thumbnail_b_url=report.thumbnail_b_url,
+        probe_metadata={
+            "resolution": report.resolution,
+            "fps": report.fps,
+            "target_platform_signature": body.target_platform_signature,
+        },
+        transcription_json=[w.model_dump(mode="json") for w in report.transcription_words],
+        silence_segments_json=report.silence_intervals,
+        silences_trimmed=report.silences_trimmed,
+        measured_lufs=report.measured_lufs,
+        true_peak_dbfs=report.true_peak_dbfs,
+        ass_subtitles=report.ass_subtitles_preview,
+        qc_passed=report.qc_passed,
+        qc_report={
+            "ebu_r128": "PASS" if report.lufs_within_ebu_r128 else "FAIL",
+            "measured_lufs": report.measured_lufs,
+            "true_peak_dbfs": report.true_peak_dbfs,
+            "silences_trimmed": report.silences_trimmed,
+            "native_signature_profile": report.native_signature_profile,
+        },
+    )
+    db.add(asset)
+    if project.current_state == FSMState.HITL_PENDING_PRODUCTION.value and report.qc_passed:
+        project.current_state = FSMState.PRODUCED_VALIDATED.value
+
+    await record_audit(
+        db=db,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        action_type="MEDIA_PIPELINE_QC_COMPLETE",
+        agent_or_user_id="PostproducerEditor",
+        security_tier=1,
+        operation_status="SUCCESS" if report.qc_passed else "WARNING",
+        payload={"measured_lufs": report.measured_lufs, "silences_trimmed": report.silences_trimmed},
+    )
+    await db.commit()
+    await db.refresh(asset)
+    report.video_asset_id = asset.id
+
+    await broadcaster.broadcast(
+        "MEDIA_QC_COMPLETED",
+        {
+            "project_id": str(project.id),
+            "measured_lufs": report.measured_lufs,
+            "silences_trimmed": report.silences_trimmed,
+            "qc_passed": report.qc_passed,
+        },
+    )
+    return report
+
+
+@router.get("/media/{project_id}/master-file")
+async def download_master_media(project_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+    asset = (
+        await db.execute(
+            select(VideoAsset).where(VideoAsset.project_id == project_id).order_by(desc(VideoAsset.created_at)).limit(1)
+        )
+    ).scalar_one_or_none()
+    if not asset or not asset.master_media_url:
+        raise HTTPException(status_code=404, detail="Master media not found.")
+    settings = get_settings()
+    try:
+        safe_path = ensure_path_within(Path(asset.master_media_url), settings.media_workspace_dir)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Invalid media asset path.") from exc
+    if not safe_path.exists():
+        raise HTTPException(status_code=404, detail="Master file is stored in remote S3/R2 bucket.")
+    return FileResponse(safe_path, media_type="video/mp4", filename=safe_path.name)
+
+
+@router.post("/media/google-drive/scan", response_model=GoogleDriveScanResponse)
+async def scan_google_drive_folder(body: GoogleDriveScanRequest) -> GoogleDriveScanResponse:
+    """Scan a shared Google Drive folder for available video files."""
+    service = GoogleDriveService()
+    try:
+        folder_id = service.extract_resource_id(body.folder_url_or_id)
+        files = await service.list_folder_videos(body.folder_url_or_id)
+        return GoogleDriveScanResponse(
+            folder_id=folder_id,
+            files=[GoogleDriveFileItem(**f) for f in files],
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Error al escanear carpeta de Google Drive: {sanitize_upstream_error(exc)}",
+        ) from exc
+
+
+@router.post("/media/google-drive/import", response_model=MediaQCReport)
+async def import_video_from_google_drive(
+    body: GoogleDriveImportRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MediaQCReport:
+    """Download video from Google Drive and run deterministic FFmpeg/Whisper pipeline."""
+    proj = (
+        await db.execute(select(ContentProject).where(ContentProject.id == body.project_id))
+    ).scalar_one_or_none()
+    if not proj:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    settings = get_settings()
+    service = GoogleDriveService()
+    try:
+        local_path = await service.download_file_to_workspace(body.file_url_or_id)
+        report = await asyncio.to_thread(
+            run_full_media_pipeline,
+            project_id=str(proj.id),
+            raw_media_url=str(local_path),
+            script_text_hint=body.script_text_hint,
+            generate_demo_source_if_missing=False,
+            allowed_root=settings.media_workspace_dir / "raw",
+        )
+
+        asset = (
+            await db.execute(select(VideoAsset).where(VideoAsset.project_id == proj.id))
+        ).scalar_one_or_none()
+        if not asset:
+            asset = VideoAsset(
+                project_id=proj.id,
+                raw_media_url=str(local_path),
+                master_media_url=report.master_media_url,
+                qc_passed=report.qc_passed,
+                qc_report=report.model_dump(mode="json"),
+            )
+            db.add(asset)
+        else:
+            asset.raw_media_url = str(local_path)
+            asset.master_media_url = report.master_media_url
+            asset.qc_passed = report.qc_passed
+            asset.qc_report = report.model_dump(mode="json")
+
+        proj.current_state = FSMState.PRODUCED_VALIDATED.value
+        await db.commit()
+
+        await broadcaster.broadcast(
+            "MEDIA_IMPORTED_FROM_GDRIVE",
+            {
+                "project_id": str(proj.id),
+                "resolution": report.resolution,
+                "measured_lufs": report.measured_lufs,
+                "silences_trimmed": report.silences_trimmed,
+            },
+        )
+        return report
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=sanitize_upstream_error(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Fallo en la importación y procesamiento de video desde Google Drive: {sanitize_upstream_error(exc)}",
+        ) from exc

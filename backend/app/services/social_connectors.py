@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import ipaddress
 import json
+import logging
 import re
 from pathlib import PurePosixPath
 from typing import Any
@@ -19,7 +20,7 @@ from app.schemas.contracts import ConversionGoal, PreflightCheckResult, SocialCh
 from app.services.domain_engines import get_cta_for_goal
 from app.workers.media_pipeline import NATIVE_EDITOR_SIGNATURES
 
-
+logger = logging.getLogger(__name__)
 URL_PATTERN = re.compile(r"https?://\S+", re.IGNORECASE)
 
 
@@ -361,7 +362,6 @@ def validate_preflight(channel: SocialChannel, post_data: dict[str, Any]) -> Pre
 
     # Validaciones técnicas de formato audiovisual (patrón adaptado de gitroomhq/postiz-app)
     media = post_data.get("media_qc") or post_data.get("media_metadata") or {}
-    duration = float(media.get("duration_sec", 0.0))
     res = str(media.get("resolution", ""))
 
     if channel in (SocialChannel.TIKTOK, SocialChannel.INSTAGRAM):
@@ -372,8 +372,8 @@ def validate_preflight(channel: SocialChannel, post_data: dict[str, Any]) -> Pre
                     blocking_errors.append(
                         f"BLOQUEO PRE-VUELO [{channel.value}]: El video debe ser vertical 9:16 (detectado formato apaisado {res})."
                     )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Skipping non-numeric resolution '%s' in preflight: %s", res, exc)
 
     if channel == SocialChannel.LINKEDIN:
         if URL_PATTERN.search(body):
@@ -468,6 +468,16 @@ class BaseSocialConnector:
         actor: str = "creator",
         security_manager: HITLSecurityManager | None = None,
     ) -> dict[str, Any]:
+        if hitl_token and security_manager is not None:
+            action = f"publish_{self.channel.value.lower()}"
+            security_manager.require_valid_token(
+                token=hitl_token,
+                project_id=project_id,
+                required_tier=3,
+                action=action,
+                actor=actor,
+            )
+
         preflight = validate_preflight(self.channel, payload)
         if not preflight.passed:
             raise ValueError("; ".join(preflight.blocking_errors))
@@ -942,8 +952,8 @@ class LinkedInUGCConnector(BaseSocialConnector):
                 sub = ui_resp.json().get("sub")
                 if sub:
                     return f"urn:li:person:{sub}"
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("LinkedIn /v2/userinfo lookup failed: %s", exc)
         try:
             me_resp = await client.get(
                 "https://api.linkedin.com/v2/me",
@@ -953,8 +963,8 @@ class LinkedInUGCConnector(BaseSocialConnector):
                 lid = me_resp.json().get("id")
                 if lid:
                     return f"urn:li:person:{lid}"
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("LinkedIn /v2/me lookup failed: %s", exc)
         return configured_urn
 
     async def _dispatch_oauth_request(self, project_id: str, payload: dict[str, Any], idempotency_key: str) -> dict[str, Any]:

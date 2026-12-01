@@ -31,10 +31,38 @@ function Write-Ok($t)   { Write-Host "  [OK] $t" -ForegroundColor Green }
 function Write-Info($t) { Write-Host "  [i] $t" -ForegroundColor Yellow }
 function Write-Err($t)  { Write-Host $t -ForegroundColor Red }
 
-function Test-Native([string]$cmd) {
-    # Ejecuta un comando nativo en silencio y devuelve $true si sale con codigo 0
-    cmd.exe /c "$cmd >nul 2>&1"
-    return ($LASTEXITCODE -eq 0)
+function Test-Native {
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$ArgumentList = @()
+    )
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $FilePath @ArgumentList *> $null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
+function New-HexSecret {
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($bytes)
+    } finally {
+        $rng.Dispose()
+    }
+    return (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
+function Test-MissingOrPlaceholderSecret([string]$RawValue) {
+    $trimmed = if ($null -eq $RawValue) { '' } else { $RawValue.Trim().Trim('"').Trim("'") }
+    if ([string]::IsNullOrWhiteSpace($trimmed)) { return $true }
+    return ($trimmed -match '(change-this|ace-dev-|ace-prod-security-secret|ace-jwt-secret)')
 }
 
 Write-Host ''
@@ -66,7 +94,7 @@ Write-Host "    - Modelo LLM:                $ChosenModel"
 Write-Host "    - Modelo Embeddings:         $EmbeddingModel (para pgvector local)"
 
 $HasNvidia = $false
-if ((Get-Command nvidia-smi -ErrorAction SilentlyContinue) -and (Test-Native 'nvidia-smi')) {
+if ((Get-Command nvidia-smi -ErrorAction SilentlyContinue) -and (Test-Native -FilePath 'nvidia-smi')) {
     $HasNvidia = $true
     $GpuName = (& nvidia-smi --query-gpu=name --format=csv,noheader | Select-Object -First 1)
     Write-Ok "GPU NVIDIA detectada:        $GpuName (aceleracion CUDA disponible)"
@@ -96,7 +124,7 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 }
 
 if ($DockerReady) {
-    if (Test-Native 'docker info') {
+    if (Test-Native -FilePath 'docker' -ArgumentList @('info')) {
         $DaemonRunning = $true
         Write-Ok 'Demonio Docker:              Activo y respondiendo'
     } else {
@@ -108,7 +136,7 @@ if ($DockerReady) {
                 Start-Process $dd
                 for ($i = 0; $i -lt 30 -and -not $DaemonRunning; $i++) {
                     Start-Sleep -Seconds 3
-                    $DaemonRunning = Test-Native 'docker info'
+                    $DaemonRunning = Test-Native -FilePath 'docker' -ArgumentList @('info')
                 }
             }
             if ($DaemonRunning) { Write-Ok 'Demonio Docker iniciado con exito.' }
@@ -116,7 +144,7 @@ if ($DockerReady) {
         }
     }
 
-    if (Test-Native 'docker compose version') {
+    if (Test-Native -FilePath 'docker' -ArgumentList @('compose', 'version')) {
         $ComposeCmd = @('docker', 'compose')
         Write-Ok "Docker Compose:              $(docker compose version)"
     } elseif (Get-Command docker-compose -ErrorAction SilentlyContinue) {
@@ -169,12 +197,13 @@ Set-EnvVar 'OLLAMA_EMBEDDING_MODEL' $EmbeddingModel
 Set-EnvVar 'LLM_PROVIDER' 'auto'
 Set-EnvVar 'OLLAMA_BASE_URL' 'http://ollama:11434'
 
-$hmacLine = (Get-EnvLines) | Where-Object { $_ -like 'HITL_HMAC_SECRET=*' } | Select-Object -First 1
-if (-not $hmacLine -or -not $hmacLine.Substring('HITL_HMAC_SECRET='.Length)) {
-    $bytes = New-Object byte[] 32
-    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    Set-EnvVar 'HITL_HMAC_SECRET' (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
-    Write-Ok 'Generada clave segura HITL_HMAC_SECRET.'
+foreach ($secretKey in @('HITL_HMAC_SECRET', 'JWT_SECRET_KEY')) {
+    $secretLine = (Get-EnvLines) | Where-Object { $_ -like "$secretKey=*" } | Select-Object -First 1
+    $currentSecret = if ($secretLine) { $secretLine.Substring("$secretKey=".Length) } else { '' }
+    if (Test-MissingOrPlaceholderSecret $currentSecret) {
+        Set-EnvVar $secretKey (New-HexSecret)
+        Write-Ok "Generada clave segura $secretKey."
+    }
 }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $ProjectRoot 'media_workspace') | Out-Null
@@ -200,7 +229,7 @@ Write-Step '> [5/6] Verificando Motor Ollama y Descarga de Modelos Locales...'
 Write-Host -NoNewline '  Esperando a que Ollama este listo...'
 $OllamaReady = $false
 for ($i = 0; $i -lt 20; $i++) {
-    if (Test-Native 'docker exec ace-ollama ollama list') { $OllamaReady = $true; break }
+    if (Test-Native -FilePath 'docker' -ArgumentList @('exec', 'ace-ollama', 'ollama', 'list')) { $OllamaReady = $true; break }
     Write-Host -NoNewline '.'
     Start-Sleep -Seconds 2
 }

@@ -6,29 +6,53 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage/
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
 *.sqlite3
 
-# Node / Next.js
+# Node / Next.js / Vercel
 node_modules/
-frontend/.next/
+**/.next/
 frontend/out/
 frontend/build/
+.vercel/
 *.tsbuildinfo
+
+# OS & Editor
 .DS_Store
+Thumbs.db
+*.pid
+
+# Logs
 *.log
+*.log.*
+logs/
+**/.content_engine/logs/
+
+# Archives & Certificates
+*.tar.gz
+*.tgz
+*.zip
+*.pem
+*.key
 
 # Local media scratch
 media_workspace/raw/*
 media_workspace/processed/*
 !media_workspace/raw/.gitkeep
 !media_workspace/processed/.gitkeep
+
+# Environment & Tunnel Secrets
 .env
 .env.*
-!.env.example
-backend/.env
-frontend/.env*
+!**/.env.example
 **/.content_engine/memory/
-.ollama_tunnel_token
-.ollama_tunnel_url
-
+.ollama_tunnel_*

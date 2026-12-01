@@ -9,8 +9,6 @@ export const COMMON_TIMEZONES = [
   "UTC",
 ] as const;
 
-export type CommonTimezone = (typeof COMMON_TIMEZONES)[number];
-
 export const TIMEZONE_LABELS: Record<string, string> = {
   "Europe/Madrid": "Europe/Madrid (CET/CEST)",
   "America/Mexico_City": "America/Mexico_City (CDMX)",

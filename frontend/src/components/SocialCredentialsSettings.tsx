@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   Youtube,
   Instagram,
@@ -348,7 +349,9 @@ const VISUAL_AI_PROVIDERS = [
 ];
 
 export const SocialCredentialsSettings: React.FC = () => {
-  const { connectionsSubTab } = useEngineStore();
+  const { connectionsSubTab } = useEngineStore(
+    useShallow((s) => ({ connectionsSubTab: s.connectionsSubTab }))
+  );
 
   const [activeChannelId, setActiveChannelId] = useState<"youtube" | "instagram" | "tiktok" | "linkedin">("linkedin");
   const [tokens, setTokens] = useState<Record<string, string>>({
@@ -607,7 +610,7 @@ export const SocialCredentialsSettings: React.FC = () => {
     }
   };
 
-  const loadSocialCredentials = async () => {
+  const loadSocialCredentials = useCallback(async () => {
     try {
       const [data, llmCfg, zStatus] = await Promise.allSettled([
         apiClient.getSocialCredentials(),
@@ -623,16 +626,32 @@ export const SocialCredentialsSettings: React.FC = () => {
         if (anyConfigured) setIsSandboxMode(false);
       }
       if (llmCfg.status === "fulfilled" && llmCfg.value) {
+        const cfg = llmCfg.value as Record<string, unknown>;
         const detected =
-          llmCfg.value.ollama_models_detected && llmCfg.value.ollama_models_detected.length > 0
-            ? llmCfg.value.ollama_models_detected
+          Array.isArray(cfg.ollama_models_detected) && cfg.ollama_models_detected.length > 0
+            ? (cfg.ollama_models_detected as string[])
             : MINIPC_INSTALLED_MODELS.map((m) => m.model_id);
         setLocalOllamaInfo((prev) => ({
           ...prev,
-          reachable: Boolean(llmCfg.value.ollama_reachable),
+          reachable: Boolean(cfg.ollama_reachable),
           models: detected,
-          baseUrl: llmCfg.value.ollama_base_url || prev.baseUrl,
+          baseUrl: (typeof cfg.ollama_base_url === "string" && cfg.ollama_base_url) || prev.baseUrl,
         }));
+        if (typeof cfg.active_provider === "string") {
+          const prov = cfg.active_provider === "anthropic" ? "auto" : cfg.active_provider;
+          setLlmProvider(prov as LLMProviderMode);
+        }
+        if (typeof cfg.ollama_base_url === "string") setOllamaBaseUrl(cfg.ollama_base_url);
+        if (typeof cfg.ollama_model === "string") setOllamaModel(cfg.ollama_model);
+        if (typeof cfg.ollama_api_key_configured === "boolean") {
+          setOllamaApiKeyConfigured(cfg.ollama_api_key_configured);
+        }
+        if (Array.isArray(cfg.ollama_models_detected) && cfg.ollama_models_detected.length > 0) {
+          setOllamaDetectedModels(cfg.ollama_models_detected as string[]);
+        }
+        if (typeof cfg.openai_compatible_base_url === "string") setOpenAiBaseUrl(cfg.openai_compatible_base_url);
+        if (typeof cfg.openai_compatible_model === "string") setOpenAiModel(cfg.openai_compatible_model);
+        if (Array.isArray(cfg.loaded_skills)) setLoadedSkills(cfg.loaded_skills as LoadedSkillSpec[]);
       }
       if (zStatus.status === "fulfilled" && zStatus.value) {
         setZImageStatus(zStatus.value);
@@ -640,7 +659,7 @@ export const SocialCredentialsSettings: React.FC = () => {
     } catch {
       // silent offline fallback
     }
-  };
+  }, []);
 
   const checkLinkedInAdLibraryStatus = useCallback(async () => {
     setCheckingAdLib(true);
@@ -662,39 +681,13 @@ export const SocialCredentialsSettings: React.FC = () => {
 
   useEffect(() => {
     void loadSocialCredentials();
-  }, []);
+  }, [loadSocialCredentials]);
 
   useEffect(() => {
-    if (activeChannelId === "linkedin") {
+    if (connectionsSubTab === "social-apis" && activeChannelId === "linkedin") {
       void checkLinkedInAdLibraryStatus();
     }
-  }, [activeChannelId, checkLinkedInAdLibraryStatus]);
-
-  useEffect(() => {
-    apiClient
-      .getLLMConfig()
-      .then((data: Record<string, unknown>) => {
-        if (!data) return;
-        if (typeof data.active_provider === "string") {
-          const prov = data.active_provider === "anthropic" ? "auto" : data.active_provider;
-          setLlmProvider(prov as LLMProviderMode);
-        }
-        if (typeof data.ollama_base_url === "string") setOllamaBaseUrl(data.ollama_base_url);
-        if (typeof data.ollama_model === "string") setOllamaModel(data.ollama_model);
-        if (typeof data.ollama_api_key_configured === "boolean") {
-          setOllamaApiKeyConfigured(data.ollama_api_key_configured);
-        }
-        if (Array.isArray(data.ollama_models_detected) && data.ollama_models_detected.length > 0) {
-          setOllamaDetectedModels(data.ollama_models_detected as string[]);
-        }
-        if (typeof data.openai_compatible_base_url === "string") setOpenAiBaseUrl(data.openai_compatible_base_url);
-        if (typeof data.openai_compatible_model === "string") setOpenAiModel(data.openai_compatible_model);
-        if (Array.isArray(data.loaded_skills)) setLoadedSkills(data.loaded_skills as LoadedSkillSpec[]);
-      })
-      .catch(() => {
-        // Fallback silently when running offline
-      });
-  }, []);
+  }, [connectionsSubTab, activeChannelId, checkLinkedInAdLibraryStatus]);
 
   const handleSaveChannelToken = async () => {
     const tokenVal = tokens[activeChannelId]?.trim() || "";
@@ -1956,7 +1949,7 @@ export const SocialCredentialsSettings: React.FC = () => {
                     <a
                       href={prov.portalUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-fuchsia-400/40 bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-xs font-semibold text-fuchsia-200 transition"
                     >
                       <span>{prov.portalLabel}</span>

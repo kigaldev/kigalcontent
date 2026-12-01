@@ -15,11 +15,11 @@
 
 services:
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.19
     container_name: ace-ollama
     restart: unless-stopped
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama_models:/root/.ollama
     environment:
@@ -28,7 +28,7 @@ services:
     networks:
       - ace-net
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:11434/api/tags || exit 1"]
+      test: ["CMD", "ollama", "list"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -46,7 +46,8 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       - APP_ENV=production
       - LLM_PROVIDER=auto
@@ -57,6 +58,7 @@ services:
     volumes:
       - ./media_workspace:/app/media_workspace
       - ./claude-content-engine-skill:/app/claude-content-engine-skill:ro
+      - skill_memory:/app/claude-content-engine-skill/.content_engine/memory
     networks:
       - ace-net
 
@@ -64,6 +66,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     container_name: ace-frontend
     restart: unless-stopped
     depends_on:
@@ -72,20 +76,21 @@ services:
       - "3000:3000"
     environment:
       - BACKEND_URL=http://ace-backend:8000
-      - NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api/v1
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     networks:
       - ace-net
 
   n8n:
-    image: n8nio/n8n:latest
+    image: n8nio/n8n:3.5.0
     container_name: ace-n8n
     restart: unless-stopped
     ports:
-      - "5678:5678"
+      - "127.0.0.1:5678:5678"
     environment:
       - N8N_HOST=0.0.0.0
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:-}
       - GENERIC_TIMEZONE=Europe/Madrid
       - ACE_BACKEND_API=http://ace-backend:8000/api/v1
     volumes:
@@ -96,6 +101,7 @@ services:
 volumes:
   ollama_models:
   n8n_data:
+  skill_memory:
 
 networks:
   ace-net:

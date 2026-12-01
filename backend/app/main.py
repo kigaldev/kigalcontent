@@ -12,8 +12,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router as api_v1_router
 from app.api.ws import broadcaster
+from app.core.auth import StudioAuthAndSecurityMiddleware, verify_ws_auth
 from app.core.config import get_settings
-from app.db.session import AsyncSessionLocal, init_db
+from app.db.session import AsyncSessionLocal, engine, init_db
 from app.services.publishing_scheduler import scheduler_background_loop
 from app.services.seed import seed_initial_data
 from app.services.skill_llm_router import get_llm_router
@@ -40,22 +41,32 @@ async def lifespan(_app: FastAPI):
             scheduler_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await scheduler_task
+        await engine.dispose()
 
 
 settings = get_settings()
+_is_prod = settings.app_env.lower() == "production"
 app = FastAPI(
     title=settings.app_name,
     version="2.0.0",
     description="Autonomous Content Engine Web API — Multi-Agent Content OS with Temporal, FFmpeg/Whisper & HITL Security",
     lifespan=lifespan,
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
+    openapi_url=None if _is_prod else "/openapi.json",
 )
 
+# Register auth/security middleware first so CORSMiddleware (added after) wraps it outermost in Starlette LIFO order.
+app.add_middleware(StudioAuthAndSecurityMiddleware)
+
+_cors_origins = [origin.strip() for origin in settings.cors_allowed_origins.split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"^https?://.*",
+    allow_origins=_cors_origins,
+    allow_origin_regex=settings.cors_allowed_origin_regex or None,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Studio-Api-Key", "X-Webhook-Secret"],
 )
 
 app.include_router(api_v1_router, prefix=settings.api_v1_prefix)
@@ -69,6 +80,9 @@ async def health() -> dict[str, str]:
 
 @app.websocket("/ws/events")
 async def websocket_events(websocket: WebSocket) -> None:
+    if not verify_ws_auth(websocket):
+        await websocket.close(code=1008)
+        return
     await broadcaster.connect(websocket)
     try:
         while True:

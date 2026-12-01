@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   AlertTriangle,
   Check,
@@ -19,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { apiClient } from "@/lib/api";
+import { toSafeHttpUrl } from "@/lib/urlSafety";
 import { useEngineStore } from "@/store/useEngineStore";
 import type {
   N8nLiveStatusResponse,
@@ -122,7 +124,9 @@ function formatRelativeTime(iso: string | null): string {
 }
 
 export function N8nWorkflowsHub() {
-  const { backendOnline, showToast } = useEngineStore();
+  const { backendOnline, showToast } = useEngineStore(
+    useShallow((s) => ({ backendOnline: s.backendOnline, showToast: s.showToast }))
+  );
   const [workflows, setWorkflows] = useState<N8nWorkflowTemplate[]>(FALLBACK_WORKFLOWS);
   const [liveStatus, setLiveStatus] = useState<N8nLiveStatusResponse | null>(null);
   const [checkingLive, setCheckingLive] = useState(false);
@@ -284,15 +288,17 @@ export function N8nWorkflowsHub() {
           >
             {showInstructions ? "Ocultar Guía" : "¿Cómo importar?"}
           </button>
-          <a
-            href={n8nOpenUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold transition shadow-md shadow-amber-500/20"
-          >
-            Abrir n8n
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
+          {toSafeHttpUrl(n8nOpenUrl) && (
+            <a
+              href={toSafeHttpUrl(n8nOpenUrl)!}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold transition shadow-md shadow-amber-500/20"
+            >
+              Abrir n8n
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
         </div>
       </div>
 
@@ -533,11 +539,11 @@ export function N8nWorkflowsHub() {
               </div>
 
               <div className="pt-2.5 border-t border-white/10 flex items-center gap-2">
-                {live?.editor_url && (
+                {toSafeHttpUrl(live?.editor_url) && (
                   <a
-                    href={live.editor_url}
+                    href={toSafeHttpUrl(live?.editor_url)!}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-[11px] font-semibold text-white transition"
                     title="Abrir este flujo directamente en n8n"
                   >

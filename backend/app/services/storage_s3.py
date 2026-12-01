@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -13,19 +15,31 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import get_settings
 
+logger = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=4)
+def _cached_s3_client(endpoint_url: str, access_key: str, secret_key: str, region: str) -> Any:
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint_url,
+        aws_access_key_id=access_key,
+        aws_secret_access_key=secret_key,
+        region_name=region,
+        config=Config(signature_version="s3v4"),
+    )
+
 
 class ObjectStorageService:
     """Handles presigned multipart uploads and downloads for S3 / R2."""
 
     def __init__(self) -> None:
         self.settings = get_settings()
-        self._client = boto3.client(
-            "s3",
-            endpoint_url=self.settings.s3_endpoint_url,
-            aws_access_key_id=self.settings.aws_access_key_id,
-            aws_secret_access_key=self.settings.aws_secret_access_key,
-            region_name=self.settings.s3_region,
-            config=Config(signature_version="s3v4"),
+        self._client = _cached_s3_client(
+            self.settings.s3_endpoint_url,
+            self.settings.aws_access_key_id,
+            self.settings.aws_secret_access_key,
+            self.settings.s3_region,
         )
 
     def initiate_multipart_upload(
@@ -96,17 +110,6 @@ class ObjectStorageService:
                 "download_url": local_target,
             }
 
-    def generate_presigned_download_url(self, object_key: str, expires_in: int = 3600) -> str:
-        bucket = self.settings.s3_bucket_name
-        try:
-            return self._client.generate_presigned_url(
-                "get_object",
-                Params={"Bucket": bucket, "Key": object_key},
-                ExpiresIn=expires_in,
-            )
-        except Exception:
-            return f"{self.settings.s3_endpoint_url}/{bucket}/{object_key}"
-
     def is_remote_storage_configured(self) -> bool:
         """True only for a real S3/R2 endpoint with real keys (not LocalStack/localhost defaults)."""
         endpoint = (self.settings.s3_endpoint_url or "").lower()
@@ -128,5 +131,6 @@ class ObjectStorageService:
                 Params={"Bucket": self.settings.s3_bucket_name, "Key": object_key},
                 ExpiresIn=expires_in,
             )
-        except Exception:
+        except Exception as exc:
+            logger.debug("Unable to presign S3/R2 object URL: %s", exc)
             return None

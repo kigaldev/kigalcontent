@@ -1,14 +1,15 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import React, {
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
 } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   Briefcase,
   Check,
@@ -36,8 +37,6 @@ import {
   Wand2,
   Zap,
 } from "lucide-react";
-import { TeleprompterModal } from "@/components/TeleprompterModal";
-import { ScriptExporterModal } from "@/components/ScriptExporterModal";
 import { MasterScriptVisor } from "@/components/script-studio/MasterScriptVisor";
 import { YouTubePlatformVisor } from "@/components/script-studio/YouTubePlatformVisor";
 import { InstagramPlatformVisor } from "@/components/script-studio/InstagramPlatformVisor";
@@ -49,7 +48,6 @@ import { useEngineStore } from "@/store/useEngineStore";
 import { apiClient } from "@/lib/api";
 import { copyPreservingLineBreaks } from "@/lib/unicodeFormat";
 import {
-  CONVERSION_GOAL_META,
   DURATION_PRESET_META,
   computeLocalOralTiming,
 } from "@/lib/utils";
@@ -61,6 +59,15 @@ import type {
   ScriptTargetPlatform,
   TwoColumnScriptBlock,
 } from "@/types/engine";
+
+const TeleprompterModal = dynamic(
+  () => import("@/components/TeleprompterModal").then((m) => m.TeleprompterModal),
+  { ssr: false }
+);
+const ScriptExporterModal = dynamic(
+  () => import("@/components/ScriptExporterModal").then((m) => m.ScriptExporterModal),
+  { ssr: false }
+);
 
 interface ScriptStudioViewProps {
   onRefresh: () => Promise<void>;
@@ -400,13 +407,21 @@ async function copyToClipboard(text: string): Promise<boolean> {
 export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
   const {
     selectedDetail,
-    selectedProjectId,
     creatorProfile,
     setCreatorProfile,
     setSelectedDetail,
     backendOnline,
     showToast,
-  } = useEngineStore();
+  } = useEngineStore(
+    useShallow((s) => ({
+      selectedDetail: s.selectedDetail,
+      creatorProfile: s.creatorProfile,
+      setCreatorProfile: s.setCreatorProfile,
+      setSelectedDetail: s.setSelectedDetail,
+      backendOnline: s.backendOnline,
+      showToast: s.showToast,
+    }))
+  );
 
   const subTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [activeSubTab, setActiveSubTab] = useState<ScriptSubTabId>("master");
@@ -1498,28 +1513,32 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
       </div>
 
       {/* Full-Screen Teleprompter Modal */}
-      <TeleprompterModal
-        isOpen={showTeleprompter}
-        onClose={() => setShowTeleprompter(false)}
-        title={selectedDetail.project.working_title}
-        assetCode={selectedDetail.project.asset_code}
-        blocks={blocks}
-        initialWpm={wpm}
-        selectedHookText={activeHook?.hook_text}
-      />
+      {showTeleprompter && (
+        <TeleprompterModal
+          isOpen={showTeleprompter}
+          onClose={() => setShowTeleprompter(false)}
+          title={selectedDetail.project.working_title}
+          assetCode={selectedDetail.project.asset_code}
+          blocks={blocks}
+          initialWpm={wpm}
+          selectedHookText={activeHook?.hook_text}
+        />
+      )}
 
       {/* Multi-Format Script Exporter Modal */}
-      <ScriptExporterModal
-        isOpen={showExporter}
-        onClose={() => setShowExporter(false)}
-        title={selectedDetail.project.working_title}
-        assetCode={selectedDetail.project.asset_code}
-        preset={preset}
-        wpm={wpm}
-        blocks={blocks}
-        selectedHookText={activeHook?.hook_text}
-        abVariants={selectedDetail.project.ab_variants ?? []}
-      />
+      {showExporter && (
+        <ScriptExporterModal
+          isOpen={showExporter}
+          onClose={() => setShowExporter(false)}
+          title={selectedDetail.project.working_title}
+          assetCode={selectedDetail.project.asset_code}
+          preset={preset}
+          wpm={wpm}
+          blocks={blocks}
+          selectedHookText={activeHook?.hook_text}
+          abVariants={selectedDetail.project.ab_variants ?? []}
+        />
+      )}
     </div>
   );
 }

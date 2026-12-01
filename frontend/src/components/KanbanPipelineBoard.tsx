@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   ArrowRight,
   Bot,
@@ -188,7 +189,18 @@ export function KanbanPipelineBoard({
     showToast,
     backendOnline,
     setProjects,
-  } = useEngineStore();
+  } = useEngineStore(
+    useShallow((s) => ({
+      projects: s.projects,
+      selectedProjectId: s.selectedProjectId,
+      setSelectedProjectId: s.setSelectedProjectId,
+      setCreationGuideOpen: s.setCreationGuideOpen,
+      navigateToTool: s.navigateToTool,
+      showToast: s.showToast,
+      backendOnline: s.backendOnline,
+      setProjects: s.setProjects,
+    }))
+  );
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [radarFilter, setRadarFilter] = useState<"all" | "radar" | "manual">("all");

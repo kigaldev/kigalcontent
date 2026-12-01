@@ -1,46 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveServerBackendBase } from "@/lib/backendUrl";
 
-const DEFAULT_PRODUCTION_BACKEND_URL =
-  "https://autonomous-content-engine-backend-production.up.railway.app";
+const BACKEND_INTERNAL_BASE = resolveServerBackendBase();
 
-function normalizeInternalBase(raw: string): string {
-  let url = raw.trim();
-  if (!/^https?:\/\//i.test(url)) {
-    const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url);
-    url = `${isLocal ? "http" : "https"}://${url.replace(/^\/+/, "")}`;
-  }
-  return url.replace(/\/+$/, "").replace(/\/api\/v1$/, "").replace(/\/api$/, "");
-}
-
-const BACKEND_INTERNAL_BASE = normalizeInternalBase(
-  process.env.NEXT_PUBLIC_API_URL ||
-    process.env.BACKEND_URL ||
-    (process.env.VERCEL ? DEFAULT_PRODUCTION_BACKEND_URL : "http://localhost:8000")
-);
+const HOP_BY_HOP_AND_FORWARDED_HEADERS = new Set([
+  "host",
+  "connection",
+  "transfer-encoding",
+  "content-length",
+  "x-forwarded-host",
+  "x-forwarded-proto",
+  "x-forwarded-for",
+]);
 
 async function proxyRequest(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   const { path } = await params;
+
+  if (
+    !Array.isArray(path) ||
+    path.length === 0 ||
+    path.some((seg) => !seg || seg === "." || seg === ".." || seg.includes("/") || seg.includes("\\"))
+  ) {
+    return NextResponse.json({ error: "Invalid proxy path" }, { status: 400 });
+  }
+
+  const baseUrl = new URL(`${BACKEND_INTERNAL_BASE.replace(/\/$/, "")}/`);
   const pathStr = path.join("/");
   const search = request.nextUrl.search;
-  const targetUrl = new URL(
-    `api/${pathStr}${search}`,
-    `${BACKEND_INTERNAL_BASE.replace(/\/$/, "")}/`
-  );
+  const targetUrl = new URL(`api/${pathStr}${search}`, baseUrl);
+
+  if (targetUrl.origin !== baseUrl.origin || !targetUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "Invalid proxy target" }, { status: 400 });
+  }
 
   const headers = new Headers();
   request.headers.forEach((value, key) => {
-    // Avoid forwarding hop-by-hop headers
-    if (
-      !["host", "connection", "transfer-encoding", "content-length"].includes(
-        key.toLowerCase()
-      )
-    ) {
+    if (!HOP_BY_HOP_AND_FORWARDED_HEADERS.has(key.toLowerCase())) {
       headers.set(key, value);
     }
   });
+
+  if (process.env.STUDIO_API_KEY) {
+    headers.set("X-Studio-Api-Key", process.env.STUDIO_API_KEY);
+  }
 
   const body =
     ["GET", "HEAD"].includes(request.method) ? undefined : await request.blob();
@@ -66,11 +71,10 @@ async function proxyRequest(
       statusText: response.statusText,
       headers: responseHeaders,
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       {
         error: "Internal Backend Service Unavailable",
-        detail: err instanceof Error ? err.message : "Connection failed",
       },
       { status: 502 }
     );

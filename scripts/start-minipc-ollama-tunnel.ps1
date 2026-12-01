@@ -2,11 +2,11 @@
 <#
 .SYNOPSIS
     Exposes the MiniPC's local Ollama securely via an authenticated proxy + Cloudflare Tunnel
-    and automatically registers it on KigalContent's production backend (Railway -> Supabase).
+    and optionally registers it on KigalContent's backend (via $env:KIGAL_BACKEND_URL or -BackendUrl).
 #>
 [CmdletBinding()]
 param(
-    [string]$BackendUrl = "https://autonomous-content-engine-backend-production.up.railway.app",
+    [string]$BackendUrl = $env:KIGAL_BACKEND_URL,
     [string]$PreferredModel = "qwen3.6:27b",
     [int]$ProxyPort = 11435,
     [switch]$SkipBackendSync
@@ -15,6 +15,9 @@ param(
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
+
+$LogDir = Join-Path $RepoRoot "logs"
+New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
 function Resolve-Cloudflared {
     $cmd = Get-Command cloudflared -ErrorAction SilentlyContinue
@@ -38,6 +41,17 @@ function Resolve-Python {
     throw "Python not found."
 }
 
+function Set-OwnerOnlyAcl([string]$Path) {
+    $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & icacls $Path /inheritance:r /grant:r "${currentUser}:(R,W)" *> $null
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
 $CloudflaredBin = Resolve-Cloudflared
 $PythonBin = Resolve-Python
 
@@ -50,15 +64,22 @@ if ($installed.Count -eq 0) {
 $ChosenModel = if ($installed -contains $PreferredModel) { $PreferredModel } else { $installed[0] }
 Write-Host "[OK] Local Ollama detected ($($installed.Count) models). Active model: $ChosenModel" -ForegroundColor Green
 
-# 2. Load or generate persistent Bearer token (.ollama_tunnel_token, gitignored)
+# 2. Load or generate persistent Bearer token (.ollama_tunnel_token, gitignored, owner-only ACL)
 $TokenFile = Join-Path $RepoRoot ".ollama_tunnel_token"
 if (Test-Path $TokenFile) {
     $Token = (Get-Content -Raw $TokenFile).Trim()
+    Set-OwnerOnlyAcl $TokenFile
 } else {
     $bytes = New-Object byte[] 32
-    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($bytes)
+    } finally {
+        $rng.Dispose()
+    }
     $Token = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
     [IO.File]::WriteAllText($TokenFile, $Token, (New-Object System.Text.UTF8Encoding $false))
+    Set-OwnerOnlyAcl $TokenFile
     Write-Host "[OK] Generated new 256-bit Bearer token in .ollama_tunnel_token" -ForegroundColor Green
 }
 
@@ -72,10 +93,11 @@ Start-Sleep -Milliseconds 500
 
 # 4. Start authenticated proxy on 127.0.0.1:$ProxyPort
 $ProxyScript = Join-Path $RepoRoot "scripts\ollama_tunnel_proxy.py"
-$ProxyLog = Join-Path $RepoRoot "ollama_proxy.log"
+$ProxyLog = Join-Path $LogDir "ollama_proxy.log"
+$ProxyErrLog = Join-Path $LogDir "ollama_proxy.err.log"
 $env:OLLAMA_TUNNEL_TOKEN = $Token
 $env:OLLAMA_PROXY_PORT = "$ProxyPort"
-$proxyProc = Start-Process -FilePath $PythonBin -ArgumentList @($ProxyScript) -WorkingDirectory $RepoRoot -WindowStyle Hidden -RedirectStandardOutput $ProxyLog -RedirectStandardError (Join-Path $RepoRoot "ollama_proxy.err.log") -PassThru
+$proxyProc = Start-Process -FilePath $PythonBin -ArgumentList @($ProxyScript) -WorkingDirectory $RepoRoot -WindowStyle Hidden -RedirectStandardOutput $ProxyLog -RedirectStandardError $ProxyErrLog -PassThru
 
 $proxyReady = $false
 for ($i = 0; $i -lt 15; $i++) {
@@ -88,7 +110,7 @@ if (-not $proxyReady) { throw "Authenticated Ollama proxy failed to start on por
 Write-Host "[OK] Authenticated Ollama proxy listening on 127.0.0.1:$ProxyPort (PID $($proxyProc.Id))" -ForegroundColor Green
 
 # 5. Start Cloudflare Quick Tunnel pointing to the authenticated proxy
-$TunnelLog = Join-Path $RepoRoot "ollama_tunnel.log"
+$TunnelLog = Join-Path $LogDir "ollama_tunnel.log"
 if (Test-Path $TunnelLog) { Remove-Item $TunnelLog -Force }
 $tunnelProc = Start-Process -FilePath $CloudflaredBin -ArgumentList @("tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:$ProxyPort", "--logfile", $TunnelLog) -WorkingDirectory $RepoRoot -WindowStyle Hidden -PassThru
 
@@ -123,19 +145,27 @@ if (-not $verified) {
     Write-Host "[OK] End-to-end authenticated tunnel verified ($($installed.Count) models reachable)." -ForegroundColor Green
 }
 
-# 6. Register on Railway production backend (persisted in Supabase PostgreSQL)
+# 6. Register on configured backend (when KIGAL_BACKEND_URL / -BackendUrl is provided)
 if (-not $SkipBackendSync) {
-    $cleanBackend = $BackendUrl.TrimEnd("/")
-    $payload = @{
-        active_provider = "auto"
-        ollama_base_url = $TunnelUrl
-        ollama_model    = $ChosenModel
-        ollama_api_key  = $Token
-    } | ConvertTo-Json
-    try {
-        $cfg = Invoke-RestMethod -Uri "$cleanBackend/api/v1/llm/config" -Method Put -ContentType "application/json" -Body $payload -TimeoutSec 15
-        Write-Host "[OK] Backend updated ($cleanBackend) -> provider=$($cfg.active_provider), model=$($cfg.ollama_model), reachable=$($cfg.ollama_reachable)" -ForegroundColor Green
-    } catch {
-        Write-Warning "Could not sync to backend yet ($cleanBackend): $($_.Exception.Message)"
+    if ([string]::IsNullOrWhiteSpace($BackendUrl)) {
+        Write-Warning "KIGAL_BACKEND_URL is not set and -BackendUrl was not provided; skipping backend sync."
+    } else {
+        $cleanBackend = $BackendUrl.TrimEnd("/")
+        $payload = @{
+            active_provider = "auto"
+            ollama_base_url = $TunnelUrl
+            ollama_model    = $ChosenModel
+            ollama_api_key  = $Token
+        } | ConvertTo-Json
+        $syncHeaders = @{}
+        if (-not [string]::IsNullOrWhiteSpace($env:STUDIO_API_KEY)) {
+            $syncHeaders["X-Studio-Api-Key"] = $env:STUDIO_API_KEY.Trim()
+        }
+        try {
+            $cfg = Invoke-RestMethod -Uri "$cleanBackend/api/v1/llm/config" -Method Put -ContentType "application/json" -Headers $syncHeaders -Body $payload -TimeoutSec 15
+            Write-Host "[OK] Backend updated ($cleanBackend) -> provider=$($cfg.active_provider), model=$($cfg.ollama_model), reachable=$($cfg.ollama_reachable)" -ForegroundColor Green
+        } catch {
+            Write-Warning "Could not sync to backend yet ($cleanBackend): $($_.Exception.Message)"
+        }
     }
 }

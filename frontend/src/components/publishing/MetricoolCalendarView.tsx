@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   Calendar as CalendarIcon,
   Check,
@@ -22,6 +23,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { apiClient } from "@/lib/api";
+import { toSafeHttpUrl } from "@/lib/urlSafety";
 import {
   buildEmptyHeatmap,
   onlyRealHeatmap,
@@ -191,7 +193,13 @@ export function MetricoolCalendarView({
   refreshTrigger = 0,
   onContextSync,
 }: MetricoolCalendarViewProps) {
-  const { backendOnline, projects, showToast } = useEngineStore();
+  const { backendOnline, projects, showToast } = useEngineStore(
+    useShallow((s) => ({
+      backendOnline: s.backendOnline,
+      projects: s.projects,
+      showToast: s.showToast,
+    }))
+  );
 
   const [viewMode, setViewMode] = useState<CalendarViewMode>("week");
   const [draftsExpanded, setDraftsExpanded] = useState<boolean>(false);
@@ -1299,9 +1307,9 @@ export function MetricoolCalendarView({
                         </div>
                       )}
 
-                      {post.canonical_url && (
+                      {toSafeHttpUrl(post.canonical_url) && (
                         <a
-                          href={post.canonical_url}
+                          href={toSafeHttpUrl(post.canonical_url)!}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:underline"

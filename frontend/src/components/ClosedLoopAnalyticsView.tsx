@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   Activity,
   AlertTriangle,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEngineStore } from "@/store/useEngineStore";
 import { apiClient } from "@/lib/api";
+import { toSafeHttpUrl } from "@/lib/urlSafety";
 import type { RMTADiagnosisResponse, WatchTimeShareResponse } from "@/types/engine";
 
 interface ClosedLoopAnalyticsViewProps {
@@ -56,7 +58,14 @@ export function ClosedLoopAnalyticsView({
   onRefresh,
 }: ClosedLoopAnalyticsViewProps) {
   const { analytics, selectedProjectId, backendOnline, showToast } =
-    useEngineStore();
+    useEngineStore(
+      useShallow((s) => ({
+        analytics: s.analytics,
+        selectedProjectId: s.selectedProjectId,
+        backendOnline: s.backendOnline,
+        showToast: s.showToast,
+      }))
+    );
 
   const [showExplanation, setShowExplanation] = useState(false);
   const [windowType, setWindowType] = useState<"24h" | "7d" | "30d">("7d");
@@ -476,9 +485,9 @@ export function ClosedLoopAnalyticsView({
                               })}
                             </span>
                           )}
-                          {item.canonical_url && (
+                          {toSafeHttpUrl(item.canonical_url) && (
                             <a
-                              href={item.canonical_url}
+                              href={toSafeHttpUrl(item.canonical_url)!}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300 underline"

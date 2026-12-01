@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   User,
   Sparkles,
@@ -34,6 +35,7 @@ import type {
 } from "@/types/engine";
 import { useEngineStore } from "@/store/useEngineStore";
 import { apiClient } from "@/lib/api";
+import { toSafeHttpUrl } from "@/lib/urlSafety";
 import type { CreatorModalTab } from "@/components/ProfileBubbleMenu";
 
 interface CreatorProfileModalProps {
@@ -165,7 +167,13 @@ export const CreatorProfileModal: React.FC<CreatorProfileModalProps> = ({
   initialTab = "general",
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const { creatorProfile, setCreatorProfile, showToast } = useEngineStore();
+  const { creatorProfile, setCreatorProfile, showToast } = useEngineStore(
+    useShallow((s) => ({
+      creatorProfile: s.creatorProfile,
+      setCreatorProfile: s.setCreatorProfile,
+      showToast: s.showToast,
+    }))
+  );
 
   const [activeSubTab, setActiveSubTab] = useState<CreatorModalTab>(initialTab);
 
@@ -799,19 +807,22 @@ export const CreatorProfileModal: React.FC<CreatorProfileModalProps> = ({
                       Repositorios conectados actualmente:
                     </p>
                     <div className="flex flex-wrap gap-2">
-                      {githubRepos.map((r) => (
-                        <a
-                          key={r.repo_full_name}
-                          href={r.repo_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 text-[11px] font-medium text-violet-200 hover:border-violet-400"
-                        >
-                          <GitBranch className="h-3 w-3" />
-                          <span>{r.repo_full_name}</span>
-                          <ExternalLink className="h-2.5 w-2.5 opacity-70" />
-                        </a>
-                      ))}
+                      {githubRepos.map((r) => {
+                        const safeRepoUrl = toSafeHttpUrl(r.repo_url);
+                        return safeRepoUrl ? (
+                          <a
+                            key={r.repo_full_name}
+                            href={safeRepoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 text-[11px] font-medium text-violet-200 hover:border-violet-400"
+                          >
+                            <GitBranch className="h-3 w-3" />
+                            <span>{r.repo_full_name}</span>
+                            <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                          </a>
+                        ) : null;
+                      })}
                     </div>
                   </div>
                 )}
@@ -1284,15 +1295,19 @@ export const CreatorProfileModal: React.FC<CreatorProfileModalProps> = ({
                           </button>
                         </div>
                         <div className="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[11px]">
-                          <a
-                            href={lm.delivery_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-cyan-400 hover:underline truncate max-w-[230px]"
-                          >
-                            <LinkIcon className="h-3 w-3 shrink-0" />
-                            <span className="truncate">{lm.delivery_url}</span>
-                          </a>
+                          {toSafeHttpUrl(lm.delivery_url) ? (
+                            <a
+                              href={toSafeHttpUrl(lm.delivery_url)!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-cyan-400 hover:underline truncate max-w-[230px]"
+                            >
+                              <LinkIcon className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{lm.delivery_url}</span>
+                            </a>
+                          ) : (
+                            <span className="text-slate-500 truncate max-w-[230px]">URL inválida</span>
+                          )}
                           <span className="text-[10px] font-mono text-slate-500">
                             {manychatTriggers.filter((t) => t.lead_magnet_id === lm.id).length} triggers
                           </span>

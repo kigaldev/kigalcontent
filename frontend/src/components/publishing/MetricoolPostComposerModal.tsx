@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -8,25 +9,20 @@ import {
   Calendar,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Copy,
   FileText,
   Film,
   Image as ImageIcon,
   Images,
-  Loader2,
   Monitor,
-  Plus,
   Send,
   Smartphone,
   Sparkles,
-  Trash2,
-  Upload,
   X,
   Zap,
 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { apiClient } from "@/lib/api";
 import {
   onlyRealHeatmap,
@@ -40,9 +36,9 @@ import {
 } from "@/lib/scheduling";
 import { copyPreservingLineBreaks } from "@/lib/unicodeFormat";
 import { runLocalPreflight } from "@/lib/utils";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { useEngineStore } from "@/store/useEngineStore";
 import { RichTextToolbar } from "@/components/RichTextToolbar";
-import { CarouselAndImageSimpleStudio } from "@/components/publishing/CarouselAndImageSimpleStudio";
 import {
   AstryxBadge,
   AstryxButton,
@@ -55,6 +51,19 @@ import type {
   SocialChannel,
   SocialPost,
 } from "@/types/engine";
+
+const CarouselAndImageSimpleStudio = dynamic(
+  () =>
+    import("@/components/publishing/CarouselAndImageSimpleStudio").then(
+      (m) => m.CarouselAndImageSimpleStudio
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="min-h-[180px] rounded-xl border border-white/10 bg-white/[0.03] animate-pulse" />
+    ),
+  }
+);
 
 export type ComposerPublishMode =
   | "SCHEDULED"
@@ -131,110 +140,12 @@ function normalizeVisualMode(raw: unknown): ComposerVisualMode {
   return "NONE";
 }
 
-async function convertImageFileToJpegBase64(file: File): Promise<{
-  filename: string;
-  content_type: string;
-  data_base64: string;
-}> {
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error(`No se pudo leer la imagen ${file.name}`));
-      el.src = objectUrl;
-    });
-
-    const maxDim = 1440;
-    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-    const width = Math.max(1, Math.round(img.width * scale));
-    const height = Math.max(1, Math.round(img.height * scale));
-
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      throw new Error("El navegador no soporta conversión de imagen.");
-    }
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(img, 0, 0, width, height);
-
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
-    const stem = file.name.replace(/\.[^.]+$/, "") || "slide";
-    return {
-      filename: `${stem}.jpg`,
-      content_type: "image/jpeg",
-      data_base64: dataUrl,
-    };
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
-async function convertDataUrlToJpegBase64(
-  sourceUrl: string,
-  filename = "ai-slide.jpg"
-): Promise<{
-  filename: string;
-  content_type: string;
-  data_base64: string;
-}> {
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.crossOrigin = "anonymous";
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error("No se pudo rasterizar la imagen generada."));
-    el.src = sourceUrl;
-  });
-
-  const maxDim = 1440;
-  const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-  const width = Math.max(1, Math.round((img.width || 1080) * scale));
-  const height = Math.max(1, Math.round((img.height || 1350) * scale));
-
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("El navegador no soporta conversión a JPEG.");
-  ctx.fillStyle = "#0b1120";
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(img, 0, 0, width, height);
-
-  return {
-    filename,
-    content_type: "image/jpeg",
-    data_base64: canvas.toDataURL("image/jpeg", 0.92),
-  };
-}
-
 function parseHashtagsInput(raw: string): string[] {
   return raw
     .split(/[\s,]+/)
     .map((t) => t.trim())
     .filter(Boolean)
     .map((t) => (t.startsWith("#") ? t : `#${t}`));
-}
-
-interface PlannedCarouselSlide {
-  slide_number: number;
-  role: string;
-  headline: string;
-  subtext: string;
-  prompt: string;
-}
-
-function detectCarouselSlideCount(title: string): number {
-  const match = title.match(/(\d{1,2})\s*(?:slides?|diapositivas?|p[aá]ginas?)/i);
-  if (match) {
-    const parsed = parseInt(match[1], 10);
-    if (!Number.isNaN(parsed) && parsed >= 2 && parsed <= 12) {
-      return parsed;
-    }
-  }
-  return 6;
 }
 
 export function MetricoolPostComposerModal({
@@ -255,14 +166,18 @@ export function MetricoolPostComposerModal({
   initialChannels,
   initialPublishMode,
 }: MetricoolPostComposerModalProps) {
-  const {
-    backendOnline,
-    showToast,
-  } = useEngineStore();
+  const { backendOnline, showToast } = useEngineStore(
+    useShallow((s) => ({
+      backendOnline: s.backendOnline,
+      showToast: s.showToast,
+    }))
+  );
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
+  const { copiedKey, markCopied } = useCopyFeedback(2200);
+  const copiedPreview = copiedKey === "preview";
 
   // Form state
   const [selectedChannels, setSelectedChannels] = useState<SocialChannel[]>([
@@ -286,32 +201,7 @@ export function MetricoolPostComposerModal({
   const [carouselUrls, setCarouselUrls] = useState<string[]>([]);
   const [excludedUrls, setExcludedUrls] = useState<Record<string, boolean>>({});
   const [singleImageSelected, setSingleImageSelected] = useState(true);
-  const [newSlideUrl, setNewSlideUrl] = useState("");
-  const [uploadingMedia, setUploadingMedia] = useState(false);
-  const [generatingAiImage, setGeneratingAiImage] = useState(false);
-  const [preparingAiPrompt, setPreparingAiPrompt] = useState(false);
-  const [planningCarouselAi, setPlanningCarouselAi] = useState(false);
-  const [promptDirectorMeta, setPromptDirectorMeta] = useState<{
-    engine_used: string;
-    visual_notes: string;
-    skills_applied: string[];
-  } | null>(null);
-  const [plannedSlides, setPlannedSlides] = useState<PlannedCarouselSlide[]>([]);
-  const [showPlannedSlides, setShowPlannedSlides] = useState(true);
-  const [generatingSlideNum, setGeneratingSlideNum] = useState<number | null>(null);
-  const [batchSlideProgress, setBatchSlideProgress] = useState<{
-    current: number;
-    total: number;
-  } | null>(null);
-  const [aiImageProvider, setAiImageProvider] = useState<
-    "z_image" | "nano_banana" | "gpt_images" | "svg_local"
-  >("z_image");
-  const [aiImagePrompt, setAiImagePrompt] = useState("");
   const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
-  const singleFileInputRef = useRef<HTMLInputElement | null>(null);
-  const carouselFileInputRef = useRef<HTMLInputElement | null>(null);
-  const replaceSlideInputRef = useRef<HTMLInputElement | null>(null);
-  const [replacingSlideIdx, setReplacingSlideIdx] = useState<number | null>(null);
 
   const [publishMode, setPublishMode] =
     useState<ComposerPublishMode>("SCHEDULED");
@@ -328,7 +218,6 @@ export function MetricoolPostComposerModal({
   const [previewViewport, setPreviewViewport] = useState<"desktop" | "mobile">(
     "desktop"
   );
-  const [copiedPreview, setCopiedPreview] = useState(false);
   const [findingBestSlot, setFindingBestSlot] = useState(false);
   const [bestSlotScore, setBestSlotScore] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -389,12 +278,6 @@ export function MetricoolPostComposerModal({
     if (!open) return;
     setErrorMsg(null);
     setBestSlotScore(null);
-    setAiImagePrompt("");
-    setPromptDirectorMeta(null);
-    setPlannedSlides([]);
-    setShowPlannedSlides(true);
-    setGeneratingSlideNum(null);
-    setBatchSlideProgress(null);
     const activeTz = editingPost?.timezone || propTimezone || "Europe/Madrid";
     setTimezone(activeTz);
 
@@ -429,7 +312,6 @@ export function MetricoolPostComposerModal({
       setExcludedUrls({});
       setSingleImageSelected(true);
       setPreviewSlideIdx(0);
-      setNewSlideUrl("");
       setMediaUrl(
         typeof meta.media_url === "string" && meta.media_url.trim()
           ? meta.media_url
@@ -488,7 +370,6 @@ export function MetricoolPostComposerModal({
       setCarouselUrls([]);
       setExcludedUrls({});
       setSingleImageSelected(true);
-      setNewSlideUrl("");
       setPreviewSlideIdx(0);
 
       setPublishMode(initialPublishMode ?? "SCHEDULED");
@@ -679,384 +560,10 @@ export function MetricoolPostComposerModal({
         : previewValues.post_body;
     const ok = await copyPreservingLineBreaks(fullText);
     if (ok) {
-      setCopiedPreview(true);
+      markCopied("preview");
       showToast("success", `Copy de ${previewChannel} copiado con formato.`);
-      setTimeout(() => setCopiedPreview(false), 2200);
     } else {
       showToast("error", "No se pudo copiar al portapapeles.");
-    }
-  };
-
-  const handleUploadImageFiles = async (
-    files: FileList | null,
-    mode: "single" | "carousel_add" | "carousel_replace",
-    replaceIdx?: number
-  ) => {
-    if (!files || files.length === 0) return;
-    if (!backendOnline) {
-      showToast("error", "Backend sin conexión: no se pueden subir imágenes.");
-      return;
-    }
-    setUploadingMedia(true);
-    try {
-      const uploadedUrls: string[] = [];
-      for (const file of Array.from(files)) {
-        const converted = await convertImageFileToJpegBase64(file);
-        const res = await apiClient.uploadPublishingMedia(converted);
-        if (res.url) {
-          uploadedUrls.push(res.url);
-        }
-      }
-      if (uploadedUrls.length === 0) return;
-
-      if (mode === "single") {
-        setMediaUrl(uploadedUrls[0]);
-        if (visualMode === "NONE") setVisualMode("IMAGE_INFOGRAPHIC");
-        showToast("success", "✅ Imagen subida y optimizada en JPEG para redes.");
-      } else if (mode === "carousel_replace" && replaceIdx !== undefined) {
-        setCarouselUrls((prev) =>
-          prev.map((u, i) => (i === replaceIdx ? uploadedUrls[0] : u))
-        );
-        showToast("success", `✅ Slide #${replaceIdx + 1} reemplazada.`);
-      } else {
-        setCarouselUrls((prev) => [...prev, ...uploadedUrls]);
-        if (visualMode !== "CAROUSEL") setVisualMode("CAROUSEL");
-        showToast(
-          "success",
-          `✅ ${uploadedUrls.length} imagen(es) añadida(s) al carrusel.`
-        );
-      }
-    } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error ? err.message : "Error subiendo imágenes"
-      );
-    } finally {
-      setUploadingMedia(false);
-    }
-  };
-
-  const handleMoveSlide = (idx: number, dir: -1 | 1) => {
-    setCarouselUrls((prev) => {
-      const target = idx + dir;
-      if (target < 0 || target >= prev.length) return prev;
-      const next = [...prev];
-      [next[idx], next[target]] = [next[target], next[idx]];
-      return next;
-    });
-  };
-
-  const handleRemoveSlide = (idx: number) => {
-    setCarouselUrls((prev) => prev.filter((_, i) => i !== idx));
-    setPreviewSlideIdx((cur) => Math.max(0, cur - 1));
-  };
-
-  const handleAddSlideByUrl = () => {
-    const clean = newSlideUrl.trim();
-    if (!clean) return;
-    setCarouselUrls((prev) => [...prev, clean]);
-    setNewSlideUrl("");
-  };
-
-  const resolveEditorTitleAndBody = () => {
-    const titleText =
-      currentEditorValues.title.trim() ||
-      masterTitle.trim() ||
-      "Publicación en redes";
-    const bodyText =
-      currentEditorValues.post_body.trim() ||
-      masterBody.trim() ||
-      titleText;
-    return { titleText, bodyText };
-  };
-
-  const persistGeneratedUrlAsJpeg = async (
-    rawUrl: string,
-    filename: string
-  ): Promise<string> => {
-    if (!rawUrl) return rawUrl;
-    if (rawUrl.startsWith("http") && /\.(jpe?g)(\?|$)/i.test(rawUrl)) {
-      return rawUrl;
-    }
-    try {
-      const jpegPayload = await convertDataUrlToJpegBase64(rawUrl, filename);
-      const uploaded = await apiClient.uploadPublishingMedia(jpegPayload);
-      if (uploaded.url) {
-        return uploaded.url;
-      }
-    } catch {
-      // Keep original URL if cross-origin canvas export is blocked
-    }
-    return rawUrl;
-  };
-
-  const handlePrepareAiPrompt = async (target: "carousel" | "single") => {
-    if (!backendOnline) {
-      showToast(
-        "error",
-        "Backend sin conexión: no se puede preparar el prompt visual."
-      );
-      return;
-    }
-    setPreparingAiPrompt(true);
-    try {
-      const { titleText, bodyText } = resolveEditorTitleAndBody();
-      const res = await apiClient.prepareVisualPrompt({
-        title: titleText,
-        body: bodyText,
-        channel: activeEditorChannel,
-        visual_type: target === "carousel" ? "CAROUSEL" : "IMAGE",
-        provider: aiImageProvider,
-        mode: "single",
-        user_idea: aiImagePrompt.trim() || undefined,
-      });
-      if (res.prompt) {
-        setAiImagePrompt(res.prompt);
-      }
-      setPromptDirectorMeta({
-        engine_used: res.engine_used,
-        visual_notes: res.visual_notes,
-        skills_applied: res.skills_applied ?? [],
-      });
-      showToast(
-        "success",
-        `🧠 Prompt optimizado con Skills (${res.engine_used || "Director Visual"}).`
-      );
-    } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error
-          ? err.message
-          : "Error preparando el prompt con IA + Skills"
-      );
-    } finally {
-      setPreparingAiPrompt(false);
-    }
-  };
-
-  const handlePlanCarouselWithAi = async () => {
-    if (!backendOnline) {
-      showToast(
-        "error",
-        "Backend sin conexión: no se puede planificar el carrusel."
-      );
-      return;
-    }
-    setPlanningCarouselAi(true);
-    try {
-      const { titleText, bodyText } = resolveEditorTitleAndBody();
-      const slideCount = detectCarouselSlideCount(titleText);
-      const res = await apiClient.prepareVisualPrompt({
-        title: titleText,
-        body: bodyText,
-        channel: activeEditorChannel,
-        visual_type: "CAROUSEL",
-        provider: aiImageProvider,
-        mode: "carousel_plan",
-        user_idea: aiImagePrompt.trim() || undefined,
-        slide_count: slideCount,
-      });
-      setPlannedSlides(res.slides ?? []);
-      setShowPlannedSlides(true);
-      setPromptDirectorMeta({
-        engine_used: res.engine_used,
-        visual_notes: res.visual_notes,
-        skills_applied: res.skills_applied ?? [],
-      });
-      showToast(
-        "success",
-        `🗂️ ${res.slides?.length || slideCount} slides planificadas con IA + Skills (${res.engine_used || "Director Visual"}).`
-      );
-    } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error
-          ? err.message
-          : "Error planificando slides del carrusel"
-      );
-    } finally {
-      setPlanningCarouselAi(false);
-    }
-  };
-
-  const updatePlannedSlidePrompt = (slideNumber: number, nextPrompt: string) => {
-    setPlannedSlides((prev) =>
-      prev.map((s) =>
-        s.slide_number === slideNumber ? { ...s, prompt: nextPrompt } : s
-      )
-    );
-  };
-
-  const generateSinglePlannedSlideInternal = async (
-    slide: PlannedCarouselSlide
-  ): Promise<string> => {
-    const { titleText, bodyText } = resolveEditorTitleAndBody();
-    const gen = await apiClient.generateSocialVisual({
-      title: slide.headline || titleText,
-      body: slide.subtext || bodyText,
-      channel: activeEditorChannel,
-      visual_type: aiImageProvider === "svg_local" ? "INFOGRAPHIC" : "IMAGE",
-      provider: aiImageProvider,
-      prompt: slide.prompt.trim() || undefined,
-      auto_enhance_prompt: true,
-      author_name: creatorProfile?.name || "Kike Gallego",
-      width: 1024,
-      height: 1280,
-    });
-
-    const finalUrl = await persistGeneratedUrlAsJpeg(
-      gen.image_url,
-      `ai-${aiImageProvider}-slide-${slide.slide_number}-${Date.now()}.jpg`
-    );
-
-    const targetIdx = Math.max(0, slide.slide_number - 1);
-    setCarouselUrls((prev) => {
-      if (targetIdx < prev.length) {
-        const next = [...prev];
-        next[targetIdx] = finalUrl;
-        setPreviewSlideIdx(targetIdx);
-        return next;
-      }
-      const next = [...prev, finalUrl];
-      setPreviewSlideIdx(next.length - 1);
-      return next;
-    });
-    if (visualMode !== "CAROUSEL") setVisualMode("CAROUSEL");
-    return finalUrl;
-  };
-
-  const handleGeneratePlannedSlide = async (slide: PlannedCarouselSlide) => {
-    if (!backendOnline) {
-      showToast(
-        "error",
-        "Backend sin conexión: no se puede generar la slide."
-      );
-      return;
-    }
-    setGeneratingSlideNum(slide.slide_number);
-    try {
-      await generateSinglePlannedSlideInternal(slide);
-      showToast(
-        "success",
-        `✨ Slide #${slide.slide_number} (${slide.role}) generada y añadida al carrusel.`
-      );
-    } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error
-          ? err.message
-          : `Error generando la slide #${slide.slide_number}`
-      );
-    } finally {
-      setGeneratingSlideNum(null);
-    }
-  };
-
-  const handleGenerateAllPlannedSlides = async () => {
-    if (!backendOnline || plannedSlides.length === 0) return;
-    const total = plannedSlides.length;
-    setBatchSlideProgress({ current: 1, total });
-    try {
-      for (let i = 0; i < total; i++) {
-        const slide = plannedSlides[i];
-        setBatchSlideProgress({ current: i + 1, total });
-        setGeneratingSlideNum(slide.slide_number);
-        await generateSinglePlannedSlideInternal(slide);
-      }
-      showToast(
-        "success",
-        `🚀 ¡Carrusel completo (${total} slides) generado en JPEG y listo!`
-      );
-    } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error
-          ? err.message
-          : "Se interrumpió la generación por lotes del carrusel."
-      );
-    } finally {
-      setBatchSlideProgress(null);
-      setGeneratingSlideNum(null);
-    }
-  };
-
-  const handleGenerateAiVisual = async (target: "carousel" | "single") => {
-    if (!backendOnline) {
-      showToast("error", "Backend sin conexión: no se puede generar la imagen con IA.");
-      return;
-    }
-    setGeneratingAiImage(true);
-    try {
-      const { titleText, bodyText } = resolveEditorTitleAndBody();
-
-      let effectivePrompt = aiImagePrompt.trim();
-      if (!effectivePrompt) {
-        try {
-          const prep = await apiClient.prepareVisualPrompt({
-            title: titleText,
-            body: bodyText,
-            channel: activeEditorChannel,
-            visual_type: target === "carousel" ? "CAROUSEL" : "IMAGE",
-            provider: aiImageProvider,
-            mode: "single",
-          });
-          if (prep.prompt) {
-            effectivePrompt = prep.prompt;
-            setAiImagePrompt(prep.prompt);
-          }
-          setPromptDirectorMeta({
-            engine_used: prep.engine_used,
-            visual_notes: prep.visual_notes,
-            skills_applied: prep.skills_applied ?? [],
-          });
-        } catch {
-          // Fallback to backend auto_enhance_prompt if prepare call fails
-        }
-      }
-
-      const gen = await apiClient.generateSocialVisual({
-        title: titleText,
-        body: bodyText,
-        channel: activeEditorChannel,
-        visual_type: aiImageProvider === "svg_local" ? "INFOGRAPHIC" : "IMAGE",
-        provider: aiImageProvider,
-        prompt: effectivePrompt || undefined,
-        auto_enhance_prompt: true,
-        author_name: creatorProfile?.name || "Kike Gallego",
-        width: 1024,
-        height: 1280,
-      });
-
-      const finalUrl = await persistGeneratedUrlAsJpeg(
-        gen.image_url,
-        `ai-${aiImageProvider}-${Date.now()}.jpg`
-      );
-
-      if (target === "carousel") {
-        setCarouselUrls((prev) => {
-          const next = [...prev, finalUrl];
-          setPreviewSlideIdx(next.length - 1);
-          return next;
-        });
-        showToast(
-          "success",
-          `✨ Slide generada con ${gen.provider || aiImageProvider} y añadida al carrusel.`
-        );
-      } else {
-        setMediaUrl(finalUrl);
-        if (visualMode === "NONE") setVisualMode("IMAGE_INFOGRAPHIC");
-        showToast(
-          "success",
-          `✨ Imagen generada con ${gen.provider || aiImageProvider} y adjuntada.`
-        );
-      }
-    } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error ? err.message : "Error generando imagen con IA"
-      );
-    } finally {
-      setGeneratingAiImage(false);
     }
   };
 

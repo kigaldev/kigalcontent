@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   Check,
   ExternalLink,
@@ -16,6 +17,7 @@ import {
   Upload,
 } from "lucide-react";
 import { apiClient, type InspirationReferenceItem } from "@/lib/api";
+import { toSafeHttpUrl } from "@/lib/urlSafety";
 import { useEngineStore } from "@/store/useEngineStore";
 
 interface InspirationBankViewProps {
@@ -95,7 +97,14 @@ async function compressImageToJpeg(file: File): Promise<string> {
 }
 
 export function InspirationBankView({ onRefresh }: InspirationBankViewProps) {
-  const { backendOnline, setActiveTab, setSelectedProjectId, showToast } = useEngineStore();
+  const { backendOnline, setActiveTab, setSelectedProjectId, showToast } = useEngineStore(
+    useShallow((s) => ({
+      backendOnline: s.backendOnline,
+      setActiveTab: s.setActiveTab,
+      setSelectedProjectId: s.setSelectedProjectId,
+      showToast: s.showToast,
+    }))
+  );
 
   const [items, setItems] = useState<InspirationReferenceItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -508,9 +517,9 @@ export function InspirationBankView({ onRefresh }: InspirationBankViewProps) {
                       </h3>
                     </div>
 
-                    {item.source_url && (
+                    {toSafeHttpUrl(item.source_url) && (
                       <a
-                        href={item.source_url}
+                        href={toSafeHttpUrl(item.source_url)!}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="p-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400 text-cyan-300 shrink-0"

@@ -27,7 +27,7 @@ UPSTREAM_BASE = os.environ.get("OLLAMA_UPSTREAM_URL", "http://127.0.0.1:11434").
 N8N_UPSTREAM_BASE = os.environ.get("N8N_UPSTREAM_URL", "http://127.0.0.1:5678").rstrip("/")
 REQUIRED_TOKEN = os.environ.get("OLLAMA_TUNNEL_TOKEN", "").strip()
 
-ZIMAGE_DIR = Path(os.environ.get("ZIMAGE_DIR", r"C:\ai\stable-diffusion"))
+ZIMAGE_DIR = Path(os.environ.get("ZIMAGE_DIR", r"C:\ai\stable-diffusion")).resolve()
 ZIMAGE_CLI = ZIMAGE_DIR / "bin" / "sd-cli.exe"
 ZIMAGE_MODELS_DIR = ZIMAGE_DIR / "models"
 ZIMAGE_DIFFUSION = ZIMAGE_MODELS_DIR / "z_image_turbo-Q8_0.gguf"
@@ -35,6 +35,7 @@ ZIMAGE_VAE = ZIMAGE_MODELS_DIR / "ae.safetensors"
 ZIMAGE_LLM = ZIMAGE_MODELS_DIR / "Qwen3-4B-Instruct-2507-Q8_0.gguf"
 ZIMAGE_OUTPUT_DIR = ZIMAGE_DIR / "salidas"
 _ZIMAGE_LOCK = threading.Lock()
+MAX_BODY_BYTES = 10 * 1024 * 1024
 
 ALLOWED_PATHS = {
     "/api/tags",
@@ -67,7 +68,7 @@ def _zimage_status_payload() -> dict[str, object]:
         "model": ZIMAGE_DIFFUSION.name,
         "text_encoder": ZIMAGE_LLM.name,
         "vae": ZIMAGE_VAE.name,
-        "output_dir": str(ZIMAGE_OUTPUT_DIR),
+        "output_dir": ZIMAGE_OUTPUT_DIR.name,
         "missing_files": missing,
         "recent_outputs": recent,
     }
@@ -148,14 +149,16 @@ def _run_zimage_generation(prompt: str, width: int, height: int, steps: int, see
         elapsed = round(time.perf_counter() - t0, 1)
         if not out_path.is_file():
             stderr_tail = (proc.stderr or proc.stdout or "").strip()[-400:]
-            raise RuntimeError(f"sd-cli no generó la imagen (exit {proc.returncode}): {stderr_tail}")
+            sys.stderr.write(f"[ollama-proxy] sd-cli failed (exit {proc.returncode}): {stderr_tail}\n")
+            sys.stderr.flush()
+            raise RuntimeError(f"sd-cli failed to generate image (exit {proc.returncode})")
 
         b64 = base64.b64encode(out_path.read_bytes()).decode("ascii")
         return {
             "ok": True,
             "mime_type": "image/png",
             "image_b64": b64,
-            "output_path": str(out_path),
+            "output_path": out_path.name,
             "elapsed_seconds": elapsed,
             "width": width,
             "height": height,
@@ -188,6 +191,21 @@ class OllamaAuthProxyHandler(BaseHTTPRequestHandler):
         provided = auth[len("Bearer "):].strip()
         return hmac.compare_digest(provided, REQUIRED_TOKEN)
 
+    def _read_bounded_body(self, default: bytes = b"") -> bytes | None:
+        raw_len = self.headers.get("Content-Length", "0") or "0"
+        try:
+            length = int(raw_len)
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length header"})
+            return None
+        if length < 0:
+            self._send_json(400, {"error": "Invalid Content-Length header"})
+            return None
+        if length > MAX_BODY_BYTES:
+            self._send_json(413, {"error": "Request body exceeds maximum allowed size"})
+            return None
+        return self.rfile.read(length) if length > 0 else default
+
     def _proxy(self, method: str) -> None:
         path_only = self.path.split("?", 1)[0]
         if path_only == "/proxy-health":
@@ -195,7 +213,6 @@ class OllamaAuthProxyHandler(BaseHTTPRequestHandler):
                 200,
                 {
                     "status": "ok",
-                    "upstream": UPSTREAM_BASE,
                     "zimage_available": bool(_zimage_status_payload()["available"]),
                 },
             )
@@ -210,11 +227,12 @@ class OllamaAuthProxyHandler(BaseHTTPRequestHandler):
             return
 
         if path_only == "/zimage/generate" and method == "POST":
-            length = int(self.headers.get("Content-Length", "0") or "0")
-            raw = self.rfile.read(length) if length > 0 else b"{}"
+            raw = self._read_bounded_body(default=b"{}")
+            if raw is None:
+                return
             try:
                 req_data = json.loads(raw.decode("utf-8") or "{}")
-                prompt = str(req_data.get("prompt") or "").strip()
+                prompt = str(req_data.get("prompt") or "").lstrip("-").strip()
                 if not prompt:
                     self._send_json(400, {"error": "Prompt is required"})
                     return
@@ -226,8 +244,12 @@ class OllamaAuthProxyHandler(BaseHTTPRequestHandler):
                     seed=int(req_data.get("seed") if req_data.get("seed") is not None else -1),
                 )
                 self._send_json(200, res)
+            except (ValueError, json.JSONDecodeError):
+                self._send_json(400, {"ok": False, "error": "Invalid Z-Image generation request"})
             except Exception as exc:
-                self._send_json(500, {"ok": False, "error": str(exc)})
+                sys.stderr.write(f"[ollama-proxy] zimage error: {exc}\n")
+                sys.stderr.flush()
+                self._send_json(500, {"ok": False, "error": "Z-Image generation failed"})
             return
 
         if path_only in ("/n8n-proxy/api/v1/workflows", "/n8n-proxy/api/v1/executions") and method == "GET":
@@ -258,17 +280,20 @@ class OllamaAuthProxyHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(err_body)
             except Exception as exc:
-                self._send_json(502, {"error": f"Upstream n8n error: {exc}"})
+                sys.stderr.write(f"[ollama-proxy] n8n upstream error: {exc}\n")
+                sys.stderr.flush()
+                self._send_json(502, {"error": "Upstream n8n error"})
             return
 
         if path_only not in ALLOWED_PATHS:
-            self._send_json(403, {"error": f"Path not allowed via tunnel: {path_only}"})
+            self._send_json(403, {"error": "Path not allowed via tunnel"})
             return
 
         body: bytes | None = None
         if method in ("POST", "PUT", "PATCH"):
-            length = int(self.headers.get("Content-Length", "0") or "0")
-            body = self.rfile.read(length) if length > 0 else b""
+            body = self._read_bounded_body(default=b"")
+            if body is None:
+                return
 
         upstream_url = f"{UPSTREAM_BASE}{self.path}"
         headers = {"Accept": "application/json"}
@@ -292,7 +317,9 @@ class OllamaAuthProxyHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(err_body)
         except Exception as exc:
-            self._send_json(502, {"error": f"Upstream Ollama error: {exc}"})
+            sys.stderr.write(f"[ollama-proxy] ollama upstream error: {exc}\n")
+            sys.stderr.flush()
+            self._send_json(502, {"error": "Upstream Ollama error"})
 
     def do_GET(self) -> None:
         self._proxy("GET")

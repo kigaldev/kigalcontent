@@ -112,8 +112,6 @@ export function buildEmptyProjectDetail(proj: ContentProject): ProjectDetail {
   };
 }
 
-export const FALLBACK_DETAIL: ProjectDetail | null = null;
-
 export const FALLBACK_AUDIT_LOGS: AuditLogEntry[] = [];
 
 export const FALLBACK_ANALYTICS: AnalyticsOverview = {

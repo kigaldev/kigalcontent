@@ -23,6 +23,7 @@ import {
   AstryxButton,
 } from "@/components/ui/AstryxPrimitives";
 import { apiClient } from "@/lib/api";
+import { toSafeHttpUrl } from "@/lib/urlSafety";
 import { copyPreservingLineBreaks } from "@/lib/unicodeFormat";
 import { useEngineStore } from "@/store/useEngineStore";
 import type {
@@ -580,9 +581,9 @@ export function LinkedInAdsLibraryExplorer({
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Briefcase className="w-4 h-4 text-sky-400 shrink-0" />
-                        {item.advertiser_url ? (
+                        {toSafeHttpUrl(item.advertiser_url) ? (
                           <a
-                            href={item.advertiser_url}
+                            href={toSafeHttpUrl(item.advertiser_url)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-sm font-bold text-white hover:text-cyan-300 transition inline-flex items-center gap-1"
@@ -632,9 +633,9 @@ export function LinkedInAdsLibraryExplorer({
                         Impresiones: {item.impressions_range}
                       </span>
                     )}
-                    {item.ad_url && (
+                    {toSafeHttpUrl(item.ad_url) && (
                       <a
-                        href={item.ad_url}
+                        href={toSafeHttpUrl(item.ad_url)!}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-cyan-300 hover:underline font-medium ml-auto"
@@ -711,7 +712,7 @@ export function LinkedInAdsLibraryExplorer({
                     <div className="flex items-center gap-2 text-[11px]">
                       <span className="text-slate-400 shrink-0">Destino:</span>
                       <a
-                        href={item.landing_page_url}
+                        href={toSafeHttpUrl(item.landing_page_url) ?? "#"}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-cyan-300 hover:underline truncate font-mono inline-flex items-center gap-1"

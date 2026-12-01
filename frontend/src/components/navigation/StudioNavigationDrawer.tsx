@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   BarChart3,
   CalendarClock,
@@ -13,7 +14,6 @@ import {
   PenLine,
   Plug,
   Plus,
-  Repeat,
   Rocket,
   Search,
   Smartphone,
@@ -77,7 +77,22 @@ export function StudioNavigationDrawer({
     selectedDetail,
     creatorProfile,
     backendOnline,
-  } = useEngineStore();
+  } = useEngineStore(
+    useShallow((s) => ({
+      activeTab: s.activeTab,
+      publishingSubTab: s.publishingSubTab,
+      isNavDrawerOpen: s.isNavDrawerOpen,
+      isCreationGuideOpen: s.isCreationGuideOpen,
+      setNavDrawerOpen: s.setNavDrawerOpen,
+      setCreationGuideOpen: s.setCreationGuideOpen,
+      navigateToTool: s.navigateToTool,
+      projects: s.projects,
+      selectedProjectId: s.selectedProjectId,
+      selectedDetail: s.selectedDetail,
+      creatorProfile: s.creatorProfile,
+      backendOnline: s.backendOnline,
+    }))
+  );
 
   const [query, setQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);

@@ -1,0 +1,368 @@
+"""Projects, FSM lifecycle, HITL governance & audit log router."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_default_workspace, record_audit
+from app.api.serializers import (
+    build_script_response,
+    serialize_project_summary,
+    serialize_social_post,
+)
+from app.api.ws import broadcaster
+from app.core.security import HITLSecurityManager
+from app.db.session import get_db
+from app.models.entities import (
+    AuditLog,
+    ContentProject,
+    Idea,
+    Script,
+    SocialPost,
+    VideoAsset,
+)
+from app.schemas.contracts import (
+    AuditLogResponse,
+    FSMState,
+    FSMTransitionRequest,
+    HITLTokenIssueRequest,
+    HITLTokenIssueResponse,
+    ProjectCreateRequest,
+    ProjectSummaryResponse,
+    SocialChannel,
+)
+from app.services.domain_engines import (
+    TRANSITION_SECURITY_TIERS,
+    VALID_FSM_TRANSITIONS,
+    calculate_ice_and_hooks,
+    compute_block_metrics,
+    compute_deterministic_embedding,
+    generate_parametric_script,
+)
+from app.services.social_connectors import SocialCopyCraftEngine, validate_preflight
+
+router = APIRouter()
+
+
+@router.get("/projects", response_model=list[ProjectSummaryResponse])
+async def list_projects(db: AsyncSession = Depends(get_db)) -> list[ProjectSummaryResponse]:
+    rows = (await db.execute(select(ContentProject).order_by(desc(ContentProject.updated_at)))).scalars().all()
+    return [serialize_project_summary(r) for r in rows]
+
+
+@router.post("/projects/purge-test-data")
+async def purge_test_data_endpoint(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    from app.services.seed import purge_test_dummy_records
+
+    count = await purge_test_dummy_records(db)
+    return {"status": "ok", "purged_projects": count}
+
+
+@router.post("/projects", response_model=ProjectSummaryResponse, status_code=status.HTTP_201_CREATED)
+async def create_project(
+    body: ProjectCreateRequest,
+    db: AsyncSession = Depends(get_db),
+) -> ProjectSummaryResponse:
+    ws = await get_default_workspace(db)
+    ice_res = calculate_ice_and_hooks(
+        concept_title=body.working_title,
+        impact=body.impact,
+        confidence=body.confidence,
+        ease=body.ease,
+        tam_classification=body.tam_classification,
+    )
+    idea = Idea(
+        workspace_id=ws.id,
+        concept_title=body.working_title,
+        source_origin=body.source_origin,
+        impact_score=body.impact,
+        confidence_score=body.confidence,
+        ease_score=body.ease,
+        ice_score=ice_res.ice_score,
+        ice_multiplicative=ice_res.ice_multiplicative,
+        tam_classification=body.tam_classification.value,
+        triage_status=ice_res.status,
+        context_notes=body.context_notes,
+        target_platforms=body.target_platforms,
+        semantic_embedding=compute_deterministic_embedding(body.working_title),
+    )
+    db.add(idea)
+    await db.flush()
+
+    initial_state = FSMState.RESEARCHED_TRIAGED if ice_res.threshold_met else FSMState.ARCHIVED
+    asset_code = f"KC-{uuid.uuid4().hex[:5].upper()}"
+
+    blocks, ab_variants, cta_text = generate_parametric_script(
+        topic=body.working_title,
+        preset=body.target_duration,
+        goal=body.conversion_goal,
+    )
+    if body.auto_generate_script and ice_res.threshold_met:
+        initial_state = FSMState.SCRIPTED_PACKAGED
+
+    project = ContentProject(
+        workspace_id=ws.id,
+        idea_id=idea.id,
+        asset_code=asset_code,
+        working_title=body.working_title,
+        target_duration=body.target_duration.value,
+        conversion_goal=body.conversion_goal.value,
+        current_state=initial_state.value,
+        ice_score=ice_res.ice_score,
+        tam_classification=body.tam_classification.value,
+        context_notes=body.context_notes,
+        source_origin=body.source_origin,
+        target_platforms=body.target_platforms,
+        content_format=body.content_format.value,
+        ab_variants=[v.model_dump(mode="json") for v in ab_variants],
+        state_history=[
+            {"from": "INIT", "to": "CAPTURED", "agent": "OrchestratorAgent", "tier": 1},
+            {"from": "CAPTURED", "to": initial_state.value, "agent": "DirectorScriptwriter", "tier": 1},
+        ],
+        temporal_workflow_id=f"wf-lifecycle-{asset_code.lower()}",
+    )
+    db.add(project)
+    await db.flush()
+
+    if body.auto_generate_script:
+        computed_blocks, wc, est_sec, _ = compute_block_metrics(blocks, 140, body.target_duration)
+        db.add(
+            Script(
+                project_id=project.id,
+                script_version=1,
+                duration_preset=body.target_duration.value,
+                conversion_goal=body.conversion_goal.value,
+                wpm_rate=140,
+                two_column_blocks=[b.model_dump(mode="json") for b in computed_blocks],
+                hook_variants=[h.model_dump(mode="json") for h in ice_res.hook_candidates],
+                selected_hook_index=0,
+                cta_text=cta_text,
+                word_count=wc,
+                estimated_duration_sec=est_sec,
+            )
+        )
+
+        copy_engine = SocialCopyCraftEngine()
+        for post_dict in copy_engine.generate_all_channels(
+            headline=body.working_title,
+            core_value=f"Implementación paso a paso de {body.working_title}",
+            debate_question="¿Qué métrica pesa más en tu canal hoy?",
+            thesis_points=["Aplica sistemas medibles", "Elimina pausas muertas >400ms"],
+            chapters=[{"time": "00:00", "title": "Gancho"}, {"time": "00:25", "title": "Marco"}],
+            goal=body.conversion_goal,
+            context_notes=body.context_notes,
+        ):
+            ch = SocialChannel(post_dict["channel"])
+            pf = validate_preflight(ch, post_dict)
+            db.add(
+                SocialPost(
+                    project_id=project.id,
+                    channel=post_dict["channel"],
+                    title=post_dict.get("title"),
+                    post_body=post_dict["post_body"],
+                    first_comment=post_dict.get("first_comment"),
+                    hashtags=post_dict.get("hashtags", []),
+                    metadata_payload=post_dict.get("metadata_payload", {}),
+                    preflight_warnings=pf.warnings + pf.blocking_errors,
+                    preflight_passed=pf.passed,
+                    publish_status="READY_FOR_HITL",
+                )
+            )
+
+    await record_audit(
+        db=db,
+        workspace_id=ws.id,
+        project_id=project.id,
+        action_type="CREATE_CONTENT_PROJECT",
+        agent_or_user_id="OrchestratorAgent",
+        security_tier=1,
+        operation_status="SUCCESS",
+        payload={"asset_code": asset_code, "ice_score": ice_res.ice_score, "state": initial_state.value},
+    )
+    await db.commit()
+    await db.refresh(project)
+
+    await broadcaster.broadcast(
+        "PROJECT_CREATED",
+        {"project_id": str(project.id), "asset_code": asset_code, "state": initial_state.value},
+    )
+
+    return serialize_project_summary(project)
+
+
+@router.get("/projects/{project_id}")
+async def get_project_detail(project_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    project = (await db.execute(select(ContentProject).where(ContentProject.id == project_id))).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    script = (
+        await db.execute(
+            select(Script).where(Script.project_id == project_id).order_by(desc(Script.script_version)).limit(1)
+        )
+    ).scalar_one_or_none()
+    video = (
+        await db.execute(
+            select(VideoAsset).where(VideoAsset.project_id == project_id).order_by(desc(VideoAsset.created_at)).limit(1)
+        )
+    ).scalar_one_or_none()
+    posts = (await db.execute(select(SocialPost).where(SocialPost.project_id == project_id))).scalars().all()
+
+    return {
+        "project": serialize_project_summary(project).model_dump(mode="json"),
+        "script": build_script_response(script).model_dump(mode="json") if script else None,
+        "video_asset": {
+            "id": str(video.id),
+            "raw_media_url": video.raw_media_url,
+            "master_media_url": video.master_media_url,
+            "thumbnail_a_url": video.thumbnail_a_url,
+            "thumbnail_b_url": video.thumbnail_b_url,
+            "silences_trimmed": video.silences_trimmed,
+            "silence_segments_json": video.silence_segments_json,
+            "measured_lufs": video.measured_lufs,
+            "true_peak_dbfs": video.true_peak_dbfs,
+            "transcription_json": video.transcription_json,
+            "ass_subtitles": video.ass_subtitles,
+            "qc_passed": video.qc_passed,
+            "qc_report": video.qc_report,
+        }
+        if video
+        else None,
+        "social_posts": [serialize_social_post(p, project).model_dump(mode="json") for p in posts],
+    }
+
+
+@router.delete("/projects/{project_id}")
+async def delete_project(project_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    project = (await db.execute(select(ContentProject).where(ContentProject.id == project_id))).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    asset_code = project.asset_code
+    await db.delete(project)
+    await db.commit()
+    await broadcaster.broadcast("PROJECT_DELETED", {"project_id": str(project_id), "asset_code": asset_code})
+    return {"deleted": True, "project_id": str(project_id), "asset_code": asset_code}
+
+
+@router.post("/hitl/issue-token", response_model=HITLTokenIssueResponse)
+async def issue_hitl_token(
+    body: HITLTokenIssueRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> HITLTokenIssueResponse:
+    ws = await get_default_workspace(db)
+    sec_mgr = HITLSecurityManager()
+    issued = sec_mgr.issue_hitl_token(
+        project_id=body.project_id,
+        tier=body.tier,
+        action=body.action,
+        actor=body.actor,
+    )
+    proj_uuid = None
+    try:
+        proj_uuid = uuid.UUID(body.project_id)
+    except ValueError:
+        pass
+
+    await record_audit(
+        db=db,
+        workspace_id=ws.id,
+        project_id=proj_uuid,
+        action_type=f"ISSUE_HITL_TIER_{body.tier}_TOKEN",
+        agent_or_user_id=body.actor,
+        security_tier=body.tier,
+        operation_status="SUCCESS",
+        hitl_token_id=issued["token"],
+        payload={"action": body.action, "expires_at": issued["expires_at"]},
+        ip_source=request.client.host if request.client else "127.0.0.1",
+    )
+    await db.commit()
+
+    await broadcaster.broadcast(
+        "HITL_TOKEN_ISSUED",
+        {"project_id": body.project_id, "tier": body.tier, "action": body.action},
+    )
+    return HITLTokenIssueResponse(**issued)
+
+
+@router.post("/projects/{project_id}/transition", response_model=ProjectSummaryResponse)
+async def transition_project_state(
+    project_id: uuid.UUID,
+    body: FSMTransitionRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> ProjectSummaryResponse:
+    project = (await db.execute(select(ContentProject).where(ContentProject.id == project_id))).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    current = FSMState(project.current_state)
+    if current == body.target_state:
+        return serialize_project_summary(project)
+    allowed_next = VALID_FSM_TRANSITIONS.get(current, [])
+    if body.target_state not in allowed_next:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid FSM transition: {current.value} -> {body.target_state.value}. Allowed: {[s.value for s in allowed_next]}",
+        )
+
+    required_tier = TRANSITION_SECURITY_TIERS.get((current, body.target_state), 1)
+    ip_addr = request.client.host if request.client else "127.0.0.1"
+
+    history = list(project.state_history or [])
+    history.append(
+        {
+            "from": current.value,
+            "to": body.target_state.value,
+            "agent": body.agent_or_user,
+            "tier": required_tier,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "reason": body.reason,
+        }
+    )
+    project.current_state = body.target_state.value
+    project.state_history = history
+
+    await record_audit(
+        db=db,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        action_type=f"TRANSITION_TO_{body.target_state.value}",
+        agent_or_user_id=body.agent_or_user,
+        security_tier=required_tier,
+        operation_status="SUCCESS",
+        hitl_token_id=body.hitl_token,
+        payload={"from": current.value, "to": body.target_state.value},
+        ip_source=ip_addr,
+    )
+    await db.commit()
+    await db.refresh(project)
+
+    await broadcaster.broadcast(
+        "FSM_STATE_CHANGED",
+        {
+            "project_id": str(project.id),
+            "asset_code": project.asset_code,
+            "from": current.value,
+            "to": project.current_state,
+            "tier": required_tier,
+        },
+    )
+
+    return serialize_project_summary(project)
+
+
+@router.get("/audit-logs", response_model=list[AuditLogResponse])
+async def list_audit_logs(
+    limit: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> list[AuditLogResponse]:
+    rows = (await db.execute(select(AuditLog).order_by(desc(AuditLog.created_at)).limit(limit))).scalars().all()
+    return [AuditLogResponse.model_validate(r) for r in rows]

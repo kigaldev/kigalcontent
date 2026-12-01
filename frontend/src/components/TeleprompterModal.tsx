@@ -128,6 +128,7 @@ export function TeleprompterModal({
   const rafRef = useRef<number | null>(null);
   const lastFrameTimeRef = useRef<number>(0);
   const scrollAccumRef = useRef<number>(0);
+  const lastPctRef = useRef<number>(-1);
   const recognitionRef = useRef<ISpeechRecognition | null>(null);
   const wordRefs = useRef<Record<number, HTMLSpanElement | null>>({});
 
@@ -296,7 +297,10 @@ export function TeleprompterModal({
       el.scrollTop = scrollAccumRef.current;
 
       const pct = Math.min(100, Math.round((el.scrollTop / maxScroll) * 100));
-      setScrollProgress(pct);
+      if (pct !== lastPctRef.current) {
+        lastPctRef.current = pct;
+        setScrollProgress(pct);
+      }
 
       if (el.scrollTop >= maxScroll - 2) {
         setIsPlaying(false);

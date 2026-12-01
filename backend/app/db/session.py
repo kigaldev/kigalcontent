@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncGenerator
 
 from sqlalchemy import event
@@ -9,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -69,6 +72,11 @@ async def init_db() -> None:
             ("social_posts", "timezone", "VARCHAR(64) DEFAULT 'Europe/Madrid'"),
             ("social_posts", "publish_error", "TEXT"),
             ("social_posts", "autolist_id", "UUID" if dialect == "postgresql" else "VARCHAR(36)"),
+            ("creator_profiles", "age", "INTEGER"),
+            ("creator_profiles", "project_context", "TEXT DEFAULT ''"),
+            ("creator_profiles", "strategic_goals", "JSON DEFAULT '[]'"),
+            ("creator_profiles", "communication_style", "VARCHAR(120) DEFAULT ''"),
+            ("creator_profiles", "visual_style", "VARCHAR(120) DEFAULT ''"),
         ]
         for table, col, col_type in columns_to_add:
             try:
@@ -80,15 +88,13 @@ async def init_db() -> None:
                     await conn.exec_driver_sql(
                         f"ALTER TABLE {table} ADD COLUMN {col} {col_type}"
                     )
-            except Exception:
-                # Column already exists in SQLite
-                pass
+            except Exception as exc:
+                msg = str(exc).lower()
+                if "duplicate column" not in msg and "already exists" not in msg:
+                    logger.warning("Migration alter skipped for %s.%s: %s", table, col, exc)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """FastAPI dependency yielding an AsyncSession."""
     async with AsyncSessionLocal() as session:
-        try:
-            yield session
-        finally:
-            await session.close()
+        yield session

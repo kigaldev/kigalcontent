@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
+import { useShallow } from "zustand/react/shallow";
 import {
   AlertOctagon,
   ArrowRight,
@@ -115,7 +116,15 @@ export function MobileSafeZoneSimulator({
   onRefresh,
 }: MobileSafeZoneSimulatorProps) {
   const { selectedDetail, selectedProjectId, backendOnline, showToast, setActiveTab } =
-    useEngineStore();
+    useEngineStore(
+      useShallow((s) => ({
+        selectedDetail: s.selectedDetail,
+        selectedProjectId: s.selectedProjectId,
+        backendOnline: s.backendOnline,
+        showToast: s.showToast,
+        setActiveTab: s.setActiveTab,
+      }))
+    );
 
   const [platformOverlay, setPlatformOverlay] =
     useState<PlatformOverlay>("Instagram");

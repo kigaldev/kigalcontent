@@ -15,7 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ws import broadcaster
 from app.core.config import get_settings
-from app.core.security import HITLSecurityManager
+from app.core.crypto import decrypt_secret
+from app.core.security import HITLSecurityManager, hash_token_for_audit
 from app.db.session import AsyncSessionLocal
 from app.models.entities import (
     AuditLog,
@@ -320,7 +321,7 @@ async def resolve_effective_social_credential(
         ).scalar_one_or_none()
         if ads_row and ads_row.access_token and ads_row.access_token.strip():
             return (
-                ads_row.access_token.strip(),
+                decrypt_secret(ads_row.access_token.strip()),
                 (ads_row.person_urn or settings.linkedin_person_urn or "").strip(),
                 "database",
                 ads_row.account_name,
@@ -331,7 +332,7 @@ async def resolve_effective_social_credential(
         ).scalar_one_or_none()
         if li_row and li_row.access_token and li_row.access_token.strip():
             return (
-                li_row.access_token.strip(),
+                decrypt_secret(li_row.access_token.strip()),
                 (li_row.person_urn or settings.linkedin_person_urn or "").strip(),
                 "database_linkedin",
                 li_row.account_name,
@@ -356,12 +357,13 @@ async def resolve_effective_social_credential(
         "openai_gpt_images": (os.environ.get("OPENAI_API_KEY") or "", ""),
         "anthropic_claude": (settings.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY") or "", ""),
         "canva": (os.environ.get("CANVA_ACCESS_TOKEN") or "", ""),
+        "apify": (os.environ.get("APIFY_API_TOKEN") or "", ""),
     }
     env_token, env_urn = env_map.get(key, ("", ""))
 
     if row and row.access_token and row.access_token.strip():
         return (
-            row.access_token.strip(),
+            decrypt_secret(row.access_token.strip()),
             (row.person_urn or env_urn or "").strip(),
             "database",
             row.account_name,
@@ -502,7 +504,7 @@ async def run_due_scheduled_posts(db: AsyncSession) -> list[dict[str, Any]]:
                         agent_or_user_id="PublishingScheduler",
                         security_tier=3,
                         operation_status="SUCCESS",
-                        hitl_token_id=sp.hitl_approval_token,
+                        hitl_token_id=hash_token_for_audit(sp.hitl_approval_token) if sp.hitl_approval_token else None,
                         payload=pub_res,
                         ip_source="scheduler",
                     )
@@ -529,7 +531,7 @@ async def run_due_scheduled_posts(db: AsyncSession) -> list[dict[str, Any]]:
                         agent_or_user_id="PublishingScheduler",
                         security_tier=3,
                         operation_status=RATE_LIMITED_STATUS,
-                        hitl_token_id=sp.hitl_approval_token,
+                        hitl_token_id=hash_token_for_audit(sp.hitl_approval_token) if sp.hitl_approval_token else None,
                         payload=rate_limit_audit_payload(sp.channel, str(exc), exc.retry_after, resume_at),
                         ip_source="scheduler",
                     )
@@ -564,7 +566,7 @@ async def run_due_scheduled_posts(db: AsyncSession) -> list[dict[str, Any]]:
                         agent_or_user_id="PublishingScheduler",
                         security_tier=3,
                         operation_status=op_status,
-                        hitl_token_id=sp.hitl_approval_token,
+                        hitl_token_id=hash_token_for_audit(sp.hitl_approval_token) if sp.hitl_approval_token else None,
                         payload={"error": err_msg, "channel": sp.channel},
                         ip_source="scheduler",
                     )
@@ -587,8 +589,8 @@ async def run_due_scheduled_posts(db: AsyncSession) -> list[dict[str, Any]]:
             "SCHEDULER_TICK_PROCESSED",
             {"processed_count": len(results), "results": results},
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Scheduler websocket broadcast failed: %s", exc)
 
     return results
 

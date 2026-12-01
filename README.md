@@ -43,7 +43,7 @@ El frontend está desarrollado con **Next.js 15 (App Router, React 19)**, **Tail
 │   ├── src/app/            # App Router (layout, page, providers)
 │   ├── src/components/     # Kanban FSM, Script Studio AV, Simulador 9:16, HITL Tier 3, RMT-A
 │   ├── src/store/          # Zustand reactive state store
-│   └── vercel.json         # Configuración Vercel específica de frontend
+│   └── next.config.ts      # Configuración Next.js (Root Directory `frontend` en Vercel)
 ├── backend/                # Python 3.12 + FastAPI + SQLAlchemy 2.0 + Pydantic v2
 │   ├── app/core/           # Seguridad HITL (HMAC-SHA256 tokens Tier 2/3) y settings
 │   ├── app/workers/        # Media pipeline FFmpeg (EBU R128 -14 LUFS, silencedetect) + Whisper

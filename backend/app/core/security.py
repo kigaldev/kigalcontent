@@ -4,15 +4,26 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
+import secrets
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from app.core.config import get_settings
 
 
 HITL_TOKEN_PREFIX = "HITL_AUTH_CREATOR_OK_"
+
+
+@lru_cache(maxsize=1)
+def _cached_permissions_matrix() -> dict[str, Any]:
+    return get_settings().load_permissions_matrix()
+
+
+def hash_token_for_audit(token: str) -> str:
+    """Return a non-reversible SHA-256 prefix suitable for audit logs."""
+    return "sha256:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:24]
 
 
 @dataclass(frozen=True)
@@ -33,7 +44,7 @@ class HITLSecurityManager:
     def __init__(self, secret_key: str | None = None) -> None:
         settings = get_settings()
         self.secret = (secret_key or settings.hitl_hmac_secret).encode("utf-8")
-        self.matrix = settings.load_permissions_matrix()
+        self.matrix = _cached_permissions_matrix()
 
     def get_action_tier(self, action: str) -> int:
         tiers = self.matrix.get("tier_classification", {})
@@ -90,6 +101,7 @@ class HITLSecurityManager:
             "action": action,
             "actor": actor,
             "expires_at": expires_at,
+            "jti": secrets.token_hex(8),
         }
 
     def verify_hitl_token(
@@ -255,4 +267,4 @@ class HITLSecurityManager:
 
 
 def get_permissions_summary() -> dict[str, Any]:
-    return get_settings().load_permissions_matrix()
+    return _cached_permissions_matrix()

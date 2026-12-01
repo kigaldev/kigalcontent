@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 import os
 import time
 from datetime import datetime
@@ -11,6 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+
+from app.core.url_safety import sanitize_upstream_error, validate_safe_http_url
+
+logger = logging.getLogger(__name__)
 
 ZIMAGE_DIR = Path(os.environ.get("ZIMAGE_DIR", r"C:\ai\stable-diffusion"))
 ZIMAGE_CLI = ZIMAGE_DIR / "bin" / "sd-cli.exe"
@@ -37,7 +42,12 @@ def _local_zimage_files_status() -> tuple[bool, list[str]]:
 
 
 async def _unload_local_ollama(ollama_base_url: str) -> None:
-    base = (ollama_base_url or "http://127.0.0.1:11434").rstrip("/")
+    raw_base = (ollama_base_url or "http://127.0.0.1:11434").rstrip("/")
+    try:
+        base = validate_safe_http_url(raw_base, allow_private_in_dev=True)
+    except ValueError as exc:
+        logger.debug("Skipping Ollama unload for unsafe base URL: %s", sanitize_upstream_error(exc))
+        return
     try:
         async with httpx.AsyncClient(timeout=4.0) as client:
             ps_resp = await client.get(f"{base}/api/ps")
@@ -52,10 +62,10 @@ async def _unload_local_ollama(ollama_base_url: str) -> None:
                             json={"model": name, "prompt": "", "keep_alive": 0},
                             timeout=8.0,
                         )
-                    except Exception:
-                        pass
-    except Exception:
-        pass
+                    except Exception as exc:
+                        logger.debug("Failed to unload local Ollama model %s: %s", name, sanitize_upstream_error(exc))
+    except Exception as exc:
+        logger.debug("Unable to query local Ollama /api/ps: %s", sanitize_upstream_error(exc))
 
 
 async def get_zimage_status(
@@ -75,7 +85,7 @@ async def get_zimage_status(
             "model": ZIMAGE_DIFFUSION.name,
             "text_encoder": ZIMAGE_LLM.name,
             "vae": ZIMAGE_VAE.name,
-            "output_dir": str(ZIMAGE_OUTPUT_DIR),
+            "output_dir": ZIMAGE_OUTPUT_DIR.name,
             "recent_outputs": recent,
             "message": "Z-Image-Turbo listo en tu GPU local del MiniPC (0,00 €).",
         }
@@ -83,28 +93,36 @@ async def get_zimage_status(
     # If running in the cloud (e.g. Railway), probe the authenticated MiniPC tunnel proxy
     base = (ollama_base_url or "").strip().rstrip("/")
     if base and not any(h in base for h in ("127.0.0.1", "localhost")):
-        headers = {"Accept": "application/json"}
-        if ollama_api_key:
-            headers["Authorization"] = f"Bearer {ollama_api_key}"
         try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                resp = await client.get(f"{base}/zimage/status", headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    if data.get("available"):
-                        return {
-                            "available": True,
-                            "mode": "tunnel_gpu",
-                            "engine": data.get("engine") or "stable-diffusion.cpp (Vulkan MiniPC)",
-                            "model": data.get("model") or ZIMAGE_DIFFUSION.name,
-                            "text_encoder": data.get("text_encoder") or ZIMAGE_LLM.name,
-                            "vae": data.get("vae") or ZIMAGE_VAE.name,
-                            "output_dir": data.get("output_dir") or str(ZIMAGE_OUTPUT_DIR),
-                            "recent_outputs": data.get("recent_outputs") or [],
-                            "message": "Z-Image-Turbo conectado vía túnel seguro con la GPU de tu MiniPC (0,00 €).",
-                        }
-        except Exception:
-            pass
+            safe_base = validate_safe_http_url(base, allow_private_in_dev=True)
+        except ValueError as exc:
+            logger.debug("Rejected unsafe Z-Image tunnel URL: %s", sanitize_upstream_error(exc))
+            safe_base = ""
+        if safe_base:
+            headers = {"Accept": "application/json"}
+            if ollama_api_key:
+                headers["Authorization"] = f"Bearer {ollama_api_key}"
+            try:
+                async with httpx.AsyncClient(timeout=6.0) as client:
+                    resp = await client.get(f"{safe_base}/zimage/status", headers=headers)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if data.get("available"):
+                            remote_dir = str(data.get("output_dir") or "").strip()
+                            rel_dir = Path(remote_dir).name if remote_dir else ZIMAGE_OUTPUT_DIR.name
+                            return {
+                                "available": True,
+                                "mode": "tunnel_gpu",
+                                "engine": data.get("engine") or "stable-diffusion.cpp (Vulkan MiniPC)",
+                                "model": data.get("model") or ZIMAGE_DIFFUSION.name,
+                                "text_encoder": data.get("text_encoder") or ZIMAGE_LLM.name,
+                                "vae": data.get("vae") or ZIMAGE_VAE.name,
+                                "output_dir": rel_dir,
+                                "recent_outputs": data.get("recent_outputs") or [],
+                                "message": "Z-Image-Turbo conectado vía túnel seguro con la GPU de tu MiniPC (0,00 €).",
+                            }
+            except Exception as exc:
+                logger.debug("Z-Image tunnel status probe failed: %s", sanitize_upstream_error(exc))
 
     return {
         "available": False,
@@ -113,7 +131,7 @@ async def get_zimage_status(
         "model": ZIMAGE_DIFFUSION.name,
         "text_encoder": ZIMAGE_LLM.name,
         "vae": ZIMAGE_VAE.name,
-        "output_dir": str(ZIMAGE_OUTPUT_DIR),
+        "output_dir": ZIMAGE_OUTPUT_DIR.name,
         "missing_files": missing,
         "recent_outputs": [],
         "message": "Z-Image-Turbo no detectado en este servidor ni en el túnel del MiniPC.",
@@ -129,7 +147,7 @@ async def generate_image_with_zimage(
     ollama_base_url: str = "",
     ollama_api_key: str = "",
 ) -> dict[str, Any]:
-    clean_prompt = prompt.strip()
+    clean_prompt = prompt.lstrip("-").strip()
     if not clean_prompt:
         raise ValueError("El prompt no puede estar vacío.")
 
@@ -180,14 +198,15 @@ async def generate_image_with_zimage(
             elapsed = round(time.perf_counter() - t0, 1)
             if not out_path.is_file():
                 err_txt = (stderr_b or stdout_b or b"").decode("utf-8", errors="ignore").strip()[-400:]
-                raise RuntimeError(f"sd-cli.exe no generó la imagen (exit {proc.returncode}): {err_txt}")
+                logger.warning("sd-cli.exe failed (exit %s): %s", proc.returncode, err_txt)
+                raise RuntimeError(f"sd-cli.exe no generó la imagen (exit {proc.returncode}).")
 
             b64 = base64.b64encode(out_path.read_bytes()).decode("ascii")
             return {
                 "ok": True,
                 "mode": "local_gpu",
                 "image_url": f"data:image/png;base64,{b64}",
-                "output_path": str(out_path),
+                "output_path": out_path.name,
                 "elapsed_seconds": elapsed,
                 "width": width,
                 "height": height,
@@ -198,37 +217,45 @@ async def generate_image_with_zimage(
     # Tunnel fallback (when backend runs on Railway)
     base = (ollama_base_url or "").strip().rstrip("/")
     if base and not any(h in base for h in ("127.0.0.1", "localhost")):
+        safe_base = validate_safe_http_url(base, allow_private_in_dev=True)
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if ollama_api_key:
             headers["Authorization"] = f"Bearer {ollama_api_key}"
-        async with httpx.AsyncClient(timeout=360.0) as client:
-            resp = await client.post(
-                f"{base}/zimage/generate",
-                headers=headers,
-                json={
-                    "prompt": clean_prompt,
-                    "width": width,
-                    "height": height,
-                    "steps": steps,
-                    "seed": seed,
-                },
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                if data.get("ok") and data.get("image_b64"):
-                    mime = data.get("mime_type") or "image/png"
-                    return {
-                        "ok": True,
-                        "mode": "tunnel_gpu",
-                        "image_url": f"data:{mime};base64,{data['image_b64']}",
-                        "output_path": data.get("output_path"),
-                        "elapsed_seconds": data.get("elapsed_seconds"),
-                        "width": data.get("width", width),
-                        "height": data.get("height", height),
-                        "steps": data.get("steps", steps),
-                        "model": data.get("model", ZIMAGE_DIFFUSION.name),
-                    }
-            raise RuntimeError(f"Error del túnel Z-Image (HTTP {resp.status_code}): {resp.text[:250]}")
+        try:
+            async with httpx.AsyncClient(timeout=360.0) as client:
+                resp = await client.post(
+                    f"{safe_base}/zimage/generate",
+                    headers=headers,
+                    json={
+                        "prompt": clean_prompt,
+                        "width": width,
+                        "height": height,
+                        "steps": steps,
+                        "seed": seed,
+                    },
+                )
+        except Exception as exc:
+            raise RuntimeError(f"Error de conexión con el túnel Z-Image: {sanitize_upstream_error(exc)}") from exc
+
+        if resp.status_code == 200:
+            data = resp.json()
+            if data.get("ok") and data.get("image_b64"):
+                mime = data.get("mime_type") or "image/png"
+                remote_out = str(data.get("output_path") or "").strip()
+                return {
+                    "ok": True,
+                    "mode": "tunnel_gpu",
+                    "image_url": f"data:{mime};base64,{data['image_b64']}",
+                    "output_path": Path(remote_out).name if remote_out else None,
+                    "elapsed_seconds": data.get("elapsed_seconds"),
+                    "width": data.get("width", width),
+                    "height": data.get("height", height),
+                    "steps": data.get("steps", steps),
+                    "model": data.get("model", ZIMAGE_DIFFUSION.name),
+                }
+        raise RuntimeError(
+            f"Error del túnel Z-Image (HTTP {resp.status_code}): {sanitize_upstream_error(resp.text, max_len=180)}"
+        )
 
     raise RuntimeError(
         "Z-Image-Turbo no está disponible en este entorno. Asegúrate de tener el MiniPC encendido y el túnel activo."

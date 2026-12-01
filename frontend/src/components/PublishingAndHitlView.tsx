@@ -8,6 +8,7 @@ import React, {
   useState,
   type KeyboardEvent,
 } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   CalendarPlus,
@@ -21,10 +22,16 @@ import {
   Send,
   Sparkles,
 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useEngineStore, type PublishingSubTab } from "@/store/useEngineStore";
 import { apiClient } from "@/lib/api";
+import {
+  NATIVE_SIGNATURE_BY_CHANNEL,
+  inferAppliedSignaturePlatform,
+} from "@/lib/nativeSignatures";
 import { runLocalPreflight } from "@/lib/utils";
 import { copyPreservingLineBreaks } from "@/lib/unicodeFormat";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { RichTextToolbar } from "@/components/RichTextToolbar";
 import type {
   BestTimeHeatmapResponse,
@@ -32,14 +39,42 @@ import type {
   SocialChannel,
   SocialPost,
 } from "@/types/engine";
-import { KigalChatDMAutomationHub } from "@/components/KigalChatDMAutomationHub";
-import { MetricoolCalendarView } from "@/components/publishing/MetricoolCalendarView";
-import {
-  MetricoolPostComposerModal,
-  type ComposerPublishMode,
-} from "@/components/publishing/MetricoolPostComposerModal";
-import { MetricoolAutolistsView } from "@/components/publishing/MetricoolAutolistsView";
+import type { ComposerPublishMode } from "@/components/publishing/MetricoolPostComposerModal";
 import { AstryxButton } from "@/components/ui/AstryxPrimitives";
+
+const KigalChatDMAutomationHub = dynamic(
+  () =>
+    import("@/components/KigalChatDMAutomationHub").then(
+      (m) => m.KigalChatDMAutomationHub
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="min-h-[360px] rounded-2xl border border-white/10 bg-white/[0.03] animate-pulse" />
+    ),
+  }
+);
+
+const MetricoolCalendarView = dynamic(
+  () =>
+    import("@/components/publishing/MetricoolCalendarView").then(
+      (m) => m.MetricoolCalendarView
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="min-h-[420px] rounded-2xl border border-white/10 bg-white/[0.03] animate-pulse" />
+    ),
+  }
+);
+
+const MetricoolPostComposerModal = dynamic(
+  () =>
+    import("@/components/publishing/MetricoolPostComposerModal").then(
+      (m) => m.MetricoolPostComposerModal
+    ),
+  { ssr: false }
+);
 
 interface PublishingAndHitlViewProps {
   onRefresh: () => Promise<void>;
@@ -78,49 +113,6 @@ const CHANNEL_TIPS: Record<SocialChannel, string> = {
     "Sin enlaces en el texto (LinkedIn reduce alcance un 60%). El enlace va en el 1er comentario.",
 };
 
-const NATIVE_SIGNATURE_BY_CHANNEL: Record<
-  SocialChannel,
-  {
-    editorLabel: string;
-    supportsEditorSignature: boolean;
-  }
-> = {
-  Instagram: {
-    editorLabel: "Instagram Edits 1.4.0 / iPhone 16 Pro",
-    supportsEditorSignature: true,
-  },
-  TikTok: {
-    editorLabel: "CapCut 13.8.0 / TikTok Native Studio",
-    supportsEditorSignature: true,
-  },
-  YouTube: {
-    editorLabel: "YouTube Create 2.1.0",
-    supportsEditorSignature: true,
-  },
-  LinkedIn: {
-    editorLabel: "Master MP4 Limpio (-map_metadata -1 · bt709)",
-    supportsEditorSignature: false,
-  },
-};
-
-function inferAppliedSignaturePlatform(
-  profile: Record<string, string> | undefined,
-  explicitPlatform?: unknown
-): "Instagram" | "TikTok" | "YouTube" | null {
-  if (typeof explicitPlatform === "string") {
-    const low = explicitPlatform.toLowerCase();
-    if (low.includes("instagram")) return "Instagram";
-    if (low.includes("tiktok")) return "TikTok";
-    if (low.includes("youtube")) return "YouTube";
-  }
-  if (!profile) return null;
-  const haystack = `${profile.encoder ?? ""} ${profile.comment ?? ""}`.toLowerCase();
-  if (haystack.includes("instagram") || haystack.includes("ig_edits")) return "Instagram";
-  if (haystack.includes("tiktok") || haystack.includes("capcut")) return "TikTok";
-  if (haystack.includes("youtube") || haystack.includes("yt_create")) return "YouTube";
-  return null;
-}
-
 export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps) {
   const {
     selectedDetail,
@@ -132,7 +124,19 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
     setSelectedDetail,
     publishingSubTab,
     setPublishingSubTab,
-  } = useEngineStore();
+  } = useEngineStore(
+    useShallow((s) => ({
+      selectedDetail: s.selectedDetail,
+      selectedProjectId: s.selectedProjectId,
+      creatorProfile: s.creatorProfile,
+      auditLogs: s.auditLogs,
+      backendOnline: s.backendOnline,
+      showToast: s.showToast,
+      setSelectedDetail: s.setSelectedDetail,
+      publishingSubTab: s.publishingSubTab,
+      setPublishingSubTab: s.setPublishingSubTab,
+    }))
+  );
 
   const auditCaptionId = useId();
   const tabBaseId = useId();
@@ -149,7 +153,7 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
     "LinkedIn",
   ]);
   const [publishing, setPublishing] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { copiedKey, markCopied } = useCopyFeedback(2500);
   const bodyTextareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
 
   // Metricool Composer Modal + Calendar Sync State
@@ -198,9 +202,8 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
   const handleCopyFormatted = async (key: string, text: string, label: string) => {
     const ok = await copyPreservingLineBreaks(text);
     if (ok) {
-      setCopiedKey(key);
+      markCopied(key);
       showToast("success", `✅ ${label} copiado conservando saltos de línea y formato.`);
-      setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 2500);
     } else {
       showToast("error", "No se pudo copiar al portapapeles.");
     }
@@ -405,7 +408,6 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
   );
 
   const isStandaloneKigalChat = activeSubTab === "kigalchat-dm";
-  const effectiveSubTab = activeSubTab === "autolists" ? "planner" : activeSubTab;
 
   return (
     <div className="space-y-5">
@@ -500,7 +502,7 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
           className="flex items-center gap-1 sm:gap-2"
         >
           {SUB_TABS.map((tab, index) => {
-            const isSelected = effectiveSubTab === tab.id;
+            const isSelected = activeSubTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -535,14 +537,13 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
       </div>
       )}
 
-      {/* Sub-Tab: Planificador Editorial */}
-      <div
-        role="tabpanel"
-        id={`${tabBaseId}-panel-planner`}
-        aria-labelledby={`${tabBaseId}-tab-planner`}
-        hidden={effectiveSubTab !== "planner"}
-      >
-        <div>
+      {/* Sub-Tab: Planificador Editorial (conditionally mounted to avoid idle API bursts) */}
+      {activeSubTab === "planner" && (
+        <div
+          role="tabpanel"
+          id={`${tabBaseId}-panel-planner`}
+          aria-labelledby={`${tabBaseId}-tab-planner`}
+        >
           <MetricoolCalendarView
             creatorProfile={creatorProfile}
             activeProject={selectedDetail}
@@ -551,15 +552,15 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
             onContextSync={handleCalendarContextSync}
           />
         </div>
-      </div>
+      )}
 
       {/* Sub-Tab 2: Copy por Red & Huella Nativa */}
-      <div
-        role="tabpanel"
-        id={`${tabBaseId}-panel-copy-native`}
-        aria-labelledby={`${tabBaseId}-tab-copy-native`}
-        hidden={activeSubTab !== "copy-native"}
-      >
+      {activeSubTab === "copy-native" && (
+        <div
+          role="tabpanel"
+          id={`${tabBaseId}-panel-copy-native`}
+          aria-labelledby={`${tabBaseId}-tab-copy-native`}
+        >
         <div className="space-y-5">
           {!selectedDetail?.project ? (
             <div className="nle-panel p-10 text-center space-y-3 text-slate-400">
@@ -967,41 +968,29 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
             })()
           )}
         </div>
-      </div>
-
-      {/* Sub-Tab 3: Autolistas Evergreen */}
-      <div
-        role="tabpanel"
-        id={`${tabBaseId}-panel-autolists`}
-        aria-labelledby={`${tabBaseId}-tab-autolists`}
-        hidden={activeSubTab !== "autolists"}
-      >
-        <div>
-          <MetricoolAutolistsView
-            onAutolistChanged={() => setCalendarRefreshTick((t) => t + 1)}
-          />
         </div>
-      </div>
+      )}
 
       {/* Sub-Tab 4: KigalChat Auto-DM (Motor ManyChat Nativo) */}
-      <div
-        role="tabpanel"
-        id={`${tabBaseId}-panel-kigalchat-dm`}
-        aria-labelledby={`${tabBaseId}-tab-kigalchat-dm`}
-        hidden={activeSubTab !== "kigalchat-dm"}
-      >
-        <div className="space-y-4">
-          <KigalChatDMAutomationHub />
+      {activeSubTab === "kigalchat-dm" && (
+        <div
+          role="tabpanel"
+          id={`${tabBaseId}-panel-kigalchat-dm`}
+          aria-labelledby={`${tabBaseId}-tab-kigalchat-dm`}
+        >
+          <div className="space-y-4">
+            <KigalChatDMAutomationHub />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Sub-Tab 5: Publicación Directa & Historial */}
-      <div
-        role="tabpanel"
-        id={`${tabBaseId}-panel-hitl-audit`}
-        aria-labelledby={`${tabBaseId}-tab-hitl-audit`}
-        hidden={activeSubTab !== "hitl-audit"}
-      >
+      {activeSubTab === "hitl-audit" && (
+        <div
+          role="tabpanel"
+          id={`${tabBaseId}-panel-hitl-audit`}
+          aria-labelledby={`${tabBaseId}-tab-hitl-audit`}
+        >
         <div className="space-y-6">
           {/* Direct Publishing Panel */}
           <div className="nle-panel bg-gradient-to-r from-emerald-950/35 via-[var(--kc-panel)] to-[var(--kc-panel)] border-emerald-500/40 p-5 space-y-4">
@@ -1119,26 +1108,29 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
             </div>
           </div>
         </div>
-      </div>
+        </div>
+      )}
 
       {/* Native <dialog> Split-Screen Metricool Post Composer */}
-      <MetricoolPostComposerModal
-        open={composerOpen}
-        onClose={() => setComposerOpen(false)}
-        onSaved={async () => {
-          setCalendarRefreshTick((t) => t + 1);
-          await onRefresh();
-        }}
-        initialDate={composerOpts.initialDate}
-        initialTime={composerOpts.initialTime}
-        editingPost={composerOpts.editingPost}
-        initialPublishMode={composerOpts.initialPublishMode}
-        timezone={calendarContext.timezone}
-        connectedChannels={calendarContext.connectedChannels}
-        creatorProfile={creatorProfile}
-        activeProjectId={selectedProjectId}
-        heatmap={calendarContext.heatmap}
-      />
+      {composerOpen && (
+        <MetricoolPostComposerModal
+          open={composerOpen}
+          onClose={() => setComposerOpen(false)}
+          onSaved={async () => {
+            setCalendarRefreshTick((t) => t + 1);
+            await onRefresh();
+          }}
+          initialDate={composerOpts.initialDate}
+          initialTime={composerOpts.initialTime}
+          editingPost={composerOpts.editingPost}
+          initialPublishMode={composerOpts.initialPublishMode}
+          timezone={calendarContext.timezone}
+          connectedChannels={calendarContext.connectedChannels}
+          creatorProfile={creatorProfile}
+          activeProjectId={selectedProjectId}
+          heatmap={calendarContext.heatmap}
+        />
+      )}
     </div>
   );
 }

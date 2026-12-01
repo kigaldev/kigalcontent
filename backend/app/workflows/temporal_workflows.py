@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
@@ -85,7 +86,8 @@ async def activity_generate_parametric_script(payload: dict[str, Any]) -> dict[s
 
 @activity.defn
 async def activity_process_media_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
-    report = run_full_media_pipeline(
+    report = await asyncio.to_thread(
+        run_full_media_pipeline,
         project_id=payload["project_id"],
         raw_media_url=payload.get("raw_media_url", ""),
         script_text_hint=payload.get("script_text_hint"),

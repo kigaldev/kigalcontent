@@ -11,7 +11,6 @@ import {
   User,
   Zap,
 } from "lucide-react";
-import { useEngineStore } from "@/store/useEngineStore";
 import type { CreatorProfile } from "@/types/engine";
 
 export type CreatorModalTab =
@@ -35,8 +34,6 @@ export function ProfileBubbleMenu({
   onOpenPaso0,
 }: ProfileBubbleMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
-
-  const { setActiveTab } = useEngineStore();
 
   useEffect(() => {
     if (!isOpen) return;

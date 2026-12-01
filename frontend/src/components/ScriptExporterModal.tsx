@@ -342,6 +342,7 @@ export function ScriptExporterModal({
   const handlePrintPdf = () => {
     const win = window.open("", "_blank", "width=960,height=780");
     if (!win) return;
+    win.opener = null;
     win.document.write(printableHtml);
     win.document.close();
     win.focus();

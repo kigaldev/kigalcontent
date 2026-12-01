@@ -1,6 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   AlertCircle,
   AlertTriangle,
@@ -19,10 +21,15 @@ import {
   Terminal,
   WifiOff,
 } from "lucide-react";
-import { CreatorProfileModal } from "@/components/CreatorProfileModal";
 import type { CreatorModalTab } from "@/components/ProfileBubbleMenu";
 import { apiClient } from "@/lib/api";
+import { toSafeHttpUrl } from "@/lib/urlSafety";
 import { useEngineStore } from "@/store/useEngineStore";
+
+const CreatorProfileModal = dynamic(
+  () => import("@/components/CreatorProfileModal").then((m) => m.CreatorProfileModal),
+  { ssr: false }
+);
 import type {
   CreatorProfile,
   KigalChatInteraction,
@@ -125,7 +132,14 @@ export function KigalChatDMAutomationHub({
   onOpenPaso0,
 }: KigalChatDMAutomationHubProps) {
   const { creatorProfile, setCreatorProfile, backendOnline, showToast } =
-    useEngineStore();
+    useEngineStore(
+      useShallow((s) => ({
+        creatorProfile: s.creatorProfile,
+        setCreatorProfile: s.setCreatorProfile,
+        backendOnline: s.backendOnline,
+        showToast: s.showToast,
+      }))
+    );
 
   const simPlatformId = useId();
   const simUsernameId = useId();
@@ -602,15 +616,15 @@ export function KigalChatDMAutomationHub({
                   </div>
 
                   <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-1.5 text-[10px] text-slate-400">
-                    {linkedLm?.delivery_url ? (
+                    {toSafeHttpUrl(linkedLm?.delivery_url) ? (
                       <a
-                        href={linkedLm.delivery_url}
+                        href={toSafeHttpUrl(linkedLm?.delivery_url)!}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-cyan-400 hover:underline truncate max-w-[190px]"
                       >
                         <Link2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{linkedLm.delivery_url}</span>
+                        <span className="truncate">{linkedLm?.delivery_url}</span>
                       </a>
                     ) : (
                       <span>Sin URL de entrega</span>
@@ -804,11 +818,11 @@ export function KigalChatDMAutomationHub({
                 <p className="text-slate-200 font-mono text-[11px]">
                   {simPreview.dm_reply_text || "—"}
                 </p>
-                {simPreview.delivery_url && (
+                {toSafeHttpUrl(simPreview.delivery_url) && (
                   <a
-                    href={simPreview.delivery_url}
+                    href={toSafeHttpUrl(simPreview.delivery_url)!}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:underline"
                   >
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -1006,11 +1020,11 @@ export function KigalChatDMAutomationHub({
                           </span>
                         )}
                       </div>
-                      {item.delivery_url && (
+                      {toSafeHttpUrl(item.delivery_url) && (
                         <a
-                          href={item.delivery_url}
+                          href={toSafeHttpUrl(item.delivery_url)!}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:underline break-all"
                         >
                           <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />

@@ -3,8 +3,6 @@ import type {
   AdCampaignResponse,
   AnalyticsOverview,
   AuditLogEntry,
-  AutolistItemRecord,
-  AutolistRecord,
   BestTimeHeatmapResponse,
   ComposerPostCreateRequest,
   ContentProject,
@@ -29,10 +27,7 @@ import type {
   N8nWorkflowTemplate,
   ProjectDetail,
   PublishingCalendarResponse,
-  RadarMatutinoIngestRequest,
-  RadarMatutinoIngestResponse,
   RMTADiagnosisResponse,
-  ScriptDocument,
   ScriptTargetPlatform,
   SocialAccountItem,
   SocialChannel,
@@ -41,24 +36,33 @@ import type {
   WatchTimeShareResponse,
   ZImageStatusResponse,
 } from "@/types/engine";
+import {
+  DEFAULT_PRODUCTION_BACKEND_URL,
+  normalizeBackendUrl,
+} from "@/lib/backendUrl";
 
-export const DEFAULT_PRODUCTION_BACKEND_URL =
-  "https://autonomous-content-engine-backend-production.up.railway.app";
-
-export function normalizeBackendUrl(raw: string): string {
-  let url = raw.trim();
-  if (!url) return "";
-  if (!/^https?:\/\//i.test(url)) {
-    const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url);
-    url = `${isLocal ? "http" : "https"}://${url.replace(/^\/+/, "")}`;
+function isAllowedBackendOverride(raw: string): boolean {
+  const normalized = normalizeBackendUrl(raw);
+  if (!normalized) return false;
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol === "https:") return true;
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
   }
-  return url.replace(/\/+$/, "").replace(/\/api\/v1$/, "").replace(/\/api$/, "");
 }
 
 /**
  * Resolves the API base URL depending on execution environment:
  * 1. Build/runtime env: `NEXT_PUBLIC_API_URL` or `BACKEND_URL`.
- * 2. Client override: `localStorage.getItem("ACE_BACKEND_URL")` for instant debugging/connection.
+ * 2. Client override: `localStorage.getItem("ACE_BACKEND_URL")` (validated https or localhost).
  * 3. Vercel deployment fallback: production Railway backend so every browser works out of the box.
  * 4. Self-hosted browser fallback: `window.location.origin` on non-localhost origins.
  * 5. Local development fallback: `http://localhost:8000`.
@@ -75,7 +79,7 @@ export function getApiBaseUrl(): string {
   if (typeof window !== "undefined") {
     try {
       const stored = window.localStorage.getItem("ACE_BACKEND_URL");
-      if (stored && stored.trim()) {
+      if (stored && stored.trim() && isAllowedBackendOverride(stored)) {
         url = stored.trim();
       }
     } catch {
@@ -104,9 +108,9 @@ export function getApiBaseUrl(): string {
 export function setCustomBackendUrl(url: string | null): void {
   if (typeof window === "undefined") return;
   try {
-    if (url && url.trim()) {
+    if (url && url.trim() && isAllowedBackendOverride(url)) {
       window.localStorage.setItem("ACE_BACKEND_URL", normalizeBackendUrl(url));
-    } else {
+    } else if (!url || !url.trim()) {
       window.localStorage.removeItem("ACE_BACKEND_URL");
     }
   } catch {
@@ -117,7 +121,8 @@ export function setCustomBackendUrl(url: string | null): void {
 export function getCustomBackendUrl(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return window.localStorage.getItem("ACE_BACKEND_URL");
+    const stored = window.localStorage.getItem("ACE_BACKEND_URL");
+    return stored && isAllowedBackendOverride(stored) ? stored : null;
   } catch {
     return null;
   }
@@ -246,12 +251,6 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 
-  ingestRadarMatutino: (payload: RadarMatutinoIngestRequest) =>
-    requestJson<RadarMatutinoIngestResponse>("/ideas/radar-matutino", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
   transitionProject: (
     projectId: string,
     payload: {
@@ -266,49 +265,11 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 
-  issueHitlToken: (payload: {
-    project_id: string;
-    tier: 2 | 3;
-    action: string;
-    actor: string;
-  }) =>
-    requestJson<{
-      token: string;
-      project_id: string;
-      tier: number;
-      action: string;
-      expires_at: number;
-    }>("/hitl/issue-token", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
   getCreatorProfile: () => requestJson<CreatorProfile>("/creator-profile"),
 
   updateCreatorProfile: (payload: Partial<CreatorProfile>) =>
     requestJson<CreatorProfile>("/creator-profile", {
       method: "PUT",
-      body: JSON.stringify(payload),
-    }),
-
-  importGitHubRepo: (payload: { repo_url_or_slug: string; github_token?: string | null }) =>
-    requestJson<{
-      repo_full_name: string;
-      repo_url: string;
-      suggested_niche: string;
-      suggested_project_context: string;
-      suggested_content_pillars: string[];
-      suggested_tagline: string;
-      suggested_name?: string;
-      suggested_icp?: string;
-      suggested_strategic_goals?: string[];
-      suggested_communication_style?: string;
-      suggested_visual_style?: string;
-      suggested_voice_guidelines?: string;
-      homepage?: string | null;
-      extracted_lead_magnets?: LeadMagnetItem[];
-    }>("/creator-profile/import-github", {
-      method: "POST",
       body: JSON.stringify(payload),
     }),
 
@@ -357,18 +318,6 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 
-  generateScript: (payload: {
-    project_id: string;
-    duration_preset: DurationPreset;
-    conversion_goal: ConversionGoal;
-    wpm_rate: number;
-    topic_override?: string;
-  }) =>
-    requestJson<ScriptDocument>("/scripts/generate", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
   updateScript: (
     scriptId: string,
     payload: {
@@ -379,8 +328,18 @@ export const apiClient = {
       selected_hook_index: number;
     }
   ) =>
-    requestJson<ScriptDocument>(`/scripts/${scriptId}`, {
+    requestJson<import("@/types/engine").ScriptDocument>(`/scripts/${scriptId}`, {
       method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  importGoogleDriveMedia: (payload: {
+    project_id: string;
+    file_url_or_id: string;
+    auto_process?: boolean;
+  }) =>
+    requestJson<MediaQCReport>("/media/google-drive/import", {
+      method: "POST",
       body: JSON.stringify(payload),
     }),
 
@@ -717,8 +676,6 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 
-  mcpHealthcheck: () => requestJson<Record<string, unknown>>("/mcp/healthcheck"),
-
   listN8nWorkflows: () => requestJson<N8nWorkflowTemplate[]>("/n8n/workflows"),
 
   getN8nLiveStatus: () => requestJson<N8nLiveStatusResponse>("/n8n/live-status"),
@@ -836,65 +793,6 @@ export const apiClient = {
   getBestTimes: (channel: string, timezone = "Europe/Madrid") =>
     requestJson<BestTimeHeatmapResponse>(
       `/publishing/best-times?channel=${encodeURIComponent(channel)}&timezone=${encodeURIComponent(timezone)}`
-    ),
-
-  listAutolists: () => requestJson<AutolistRecord[]>("/publishing/autolists"),
-
-  createAutolist: (payload: {
-    name: string;
-    description?: string;
-    channels: string[];
-    schedule_slots: Array<{ day_of_week: number; time: string }>;
-    timezone?: string;
-    is_active?: boolean;
-    repeat_loop?: boolean;
-  }) =>
-    requestJson<AutolistRecord>("/publishing/autolists", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
-  updateAutolist: (
-    id: string,
-    payload: Partial<{
-      name: string;
-      description: string;
-      channels: string[];
-      schedule_slots: Array<{ day_of_week: number; time: string }>;
-      timezone: string;
-      is_active: boolean;
-      repeat_loop: boolean;
-    }>
-  ) =>
-    requestJson<AutolistRecord>(`/publishing/autolists/${id}`, {
-      method: "PUT",
-      body: JSON.stringify(payload),
-    }),
-
-  deleteAutolist: (id: string) =>
-    requestJson<{ deleted: boolean; autolist_id: string }>(`/publishing/autolists/${id}`, {
-      method: "DELETE",
-    }),
-
-  addAutolistItem: (
-    id: string,
-    payload: {
-      project_id?: string | null;
-      title?: string | null;
-      post_body: string;
-      first_comment?: string | null;
-      media_url?: string | null;
-    }
-  ) =>
-    requestJson<AutolistItemRecord>(`/publishing/autolists/${id}/items`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
-  deleteAutolistItem: (id: string, itemId: string) =>
-    requestJson<{ deleted: boolean; item_id: string }>(
-      `/publishing/autolists/${id}/items/${itemId}`,
-      { method: "DELETE" }
     ),
 
   // --- LinkedIn Ads Library API & Idea Conversion ---

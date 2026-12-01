@@ -1,35 +1,27 @@
-import { z } from "zod";
+export type DurationPreset =
+  | "MICRO_SHORT"
+  | "STANDARD_SHORT"
+  | "EXTENDED_SHORT"
+  | "LONG_FORM";
 
-export const DurationPresetSchema = z.enum([
-  "MICRO_SHORT",
-  "STANDARD_SHORT",
-  "EXTENDED_SHORT",
-  "LONG_FORM",
-]);
-export type DurationPreset = z.infer<typeof DurationPresetSchema>;
+export type ConversionGoal =
+  | "EMAIL_LEAD_CAPTURE"
+  | "B2B_INBOUND_CONVERSATION"
+  | "RELATIONAL_DISTRIBUTION_SHARES"
+  | "PLATFORM_RETENTION_LOOP";
 
-export const ConversionGoalSchema = z.enum([
-  "EMAIL_LEAD_CAPTURE",
-  "B2B_INBOUND_CONVERSATION",
-  "RELATIONAL_DISTRIBUTION_SHARES",
-  "PLATFORM_RETENTION_LOOP",
-]);
-export type ConversionGoal = z.infer<typeof ConversionGoalSchema>;
-
-export const FSMStateSchema = z.enum([
-  "INIT",
-  "CAPTURED",
-  "RESEARCHED_TRIAGED",
-  "SCRIPTED_PACKAGED",
-  "HITL_PENDING_PRODUCTION",
-  "PRODUCED_VALIDATED",
-  "HITL_PENDING_PUBLISH",
-  "PUBLISHED_LIVE",
-  "AUDITED_CLOSED_LOOP",
-  "REJECTED_REVISION",
-  "ARCHIVED",
-]);
-export type FSMState = z.infer<typeof FSMStateSchema>;
+export type FSMState =
+  | "INIT"
+  | "CAPTURED"
+  | "RESEARCHED_TRIAGED"
+  | "SCRIPTED_PACKAGED"
+  | "HITL_PENDING_PRODUCTION"
+  | "PRODUCED_VALIDATED"
+  | "HITL_PENDING_PUBLISH"
+  | "PUBLISHED_LIVE"
+  | "AUDITED_CLOSED_LOOP"
+  | "REJECTED_REVISION"
+  | "ARCHIVED";
 
 export type SocialChannel = "YouTube" | "Instagram" | "TikTok" | "LinkedIn";
 
@@ -151,32 +143,6 @@ export interface IdeaAIEvaluationResponse {
   suggested_platforms: ScriptTargetPlatform[];
   hook_candidates: HookCandidate[];
   estimated_hold_rate: number;
-}
-
-export interface RadarMatutinoIngestRequest {
-  concept_title: string;
-  context_notes?: string;
-  source_url?: string;
-  source_origin?: string;
-  target_platforms?: ScriptTargetPlatform[];
-  target_duration?: DurationPreset;
-  conversion_goal?: ConversionGoal;
-  auto_evaluate_ai?: boolean;
-  auto_create_project?: boolean;
-}
-
-export interface RadarMatutinoIngestResponse {
-  status: string;
-  concept_title: string;
-  source_origin: string;
-  ice_score: number;
-  threshold_met: boolean;
-  project_id?: string | null;
-  asset_code?: string | null;
-  idea_id?: string | null;
-  target_platforms: ScriptTargetPlatform[];
-  context_notes?: string | null;
-  evaluation?: IdeaAIEvaluationResponse;
 }
 
 export interface WordTimestamp {
@@ -652,32 +618,6 @@ export interface BestTimeHeatmapResponse {
   grid: BestTimeSlot[];
 }
 
-export interface AutolistItemRecord {
-  id: string;
-  autolist_id: string;
-  project_id?: string | null;
-  title?: string | null;
-  post_body: string;
-  first_comment?: string | null;
-  media_url?: string | null;
-  position: number;
-  last_published_at?: string | null;
-  times_published: number;
-}
-
-export interface AutolistRecord {
-  id: string;
-  name: string;
-  description: string;
-  channels: string[];
-  schedule_slots: Array<{ day_of_week: number; time: string }>;
-  timezone: string;
-  is_active: boolean;
-  repeat_loop: boolean;
-  items: AutolistItemRecord[];
-  created_at: string;
-}
-
 export interface CalendarProjectedSlot {
   id: string;
   autolist_id: string;
@@ -748,19 +688,6 @@ export interface AdCampaignResponse {
 
 export type LinkedInVisualMode = "CAROUSEL_PDF" | "IMAGE_INFOGRAPHIC" | "NONE";
 
-export interface SocialVisualGenerateRequest {
-  title: string;
-  body: string;
-  visual_type: "INFOGRAPHIC" | "IMAGE";
-  provider: "z_image" | "nano_banana" | "gpt_images" | "svg_local";
-  prompt?: string;
-  author_name?: string;
-  width?: number;
-  height?: number;
-  steps?: number;
-  seed?: number;
-}
-
 export interface ZImageStatusResponse {
   available: boolean;
   mode: "local_gpu" | "tunnel_gpu" | "unavailable" | string;
@@ -771,12 +698,4 @@ export interface ZImageStatusResponse {
   output_dir: string;
   recent_outputs: string[];
   message: string;
-}
-
-export interface SocialVisualGenerateResponse {
-  image_url: string;
-  provider: string;
-  visual_type: string;
-  prompt: string;
-  note: string;
 }

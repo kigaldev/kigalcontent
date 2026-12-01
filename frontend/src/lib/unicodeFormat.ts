@@ -83,9 +83,6 @@ export function applyUnicodeStyle(
   return out;
 }
 
-export const toUnicodeBold = (text: string) => applyUnicodeStyle(text, "bold");
-export const toUnicodeItalic = (text: string) => applyUnicodeStyle(text, "italic");
-
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, "&amp;")

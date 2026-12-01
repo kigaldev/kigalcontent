@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { after, NextResponse, type NextRequest } from 'next/server';
 import { handleCommentEvent, handleMessagingEvent, type CommentEvent, type MessagingEvent } from '@/lib/bot';
 import { env } from '@/lib/env';
@@ -10,7 +11,12 @@ export const maxDuration = 60;
 // Verificación del webhook desde el panel de Meta.
 export function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams;
-  if (p.get('hub.mode') === 'subscribe' && p.get('hub.verify_token') === env.verifyToken) {
+  const providedToken = p.get('hub.verify_token') ?? '';
+  const expectedToken = env.verifyToken;
+  const tokenMatches =
+    providedToken.length === expectedToken.length &&
+    timingSafeEqual(Buffer.from(providedToken, 'utf8'), Buffer.from(expectedToken, 'utf8'));
+  if (p.get('hub.mode') === 'subscribe' && tokenMatches) {
     return new NextResponse(p.get('hub.challenge') ?? '', { status: 200, headers: { 'Content-Type': 'text/plain' } });
   }
   return new NextResponse('Forbidden', { status: 403 });

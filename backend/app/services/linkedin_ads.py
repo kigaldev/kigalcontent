@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 import httpx
 
+from app.core.text_utils import fit_char_limit
 from app.schemas.contracts import (
     CreatorProfileSchema,
     LinkedInAdLibraryItem,
@@ -28,16 +29,7 @@ from app.schemas.contracts import (
 CANDIDATE_LINKEDIN_VERSIONS: tuple[str, ...] = ("202601", "202602", "202505", "202503")
 AD_LIBRARY_ENDPOINT = "https://api.linkedin.com/rest/adLibrary"
 
-
-def _fit_text(text: str, limit: int) -> str:
-    """Trim copy cleanly on word boundaries within LinkedIn character caps."""
-    clean = " ".join(text.split()).strip()
-    if len(clean) <= limit:
-        return clean
-    cut = clean[:limit].rstrip()
-    if " " in cut and len(cut) > int(limit * 0.55):
-        cut = cut.rsplit(" ", 1)[0].rstrip(" ,.;:-")
-    return (cut or clean[:limit]).strip()[:limit]
+_fit_text = fit_char_limit
 
 
 def _format_restli_date(date_str: str | None) -> str | None:

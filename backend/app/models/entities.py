@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     JSON,
     String,
@@ -111,6 +112,10 @@ class Idea(Base):
 
 class ContentProject(Base):
     __tablename__ = "content_projects"
+    __table_args__ = (
+        Index("ix_content_projects_state_updated", "current_state", "updated_at"),
+        Index("ix_content_projects_source_created", "source_origin", "created_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
@@ -140,6 +145,7 @@ class ContentProject(Base):
 
 class Script(Base):
     __tablename__ = "scripts"
+    __table_args__ = (Index("ix_scripts_project_id", "project_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("content_projects.id", ondelete="CASCADE"), nullable=False)
@@ -160,6 +166,7 @@ class Script(Base):
 
 class VideoAsset(Base):
     __tablename__ = "video_assets"
+    __table_args__ = (Index("ix_video_assets_project_id", "project_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("content_projects.id", ondelete="CASCADE"), nullable=False)
@@ -184,6 +191,11 @@ class VideoAsset(Base):
 
 class SocialPost(Base):
     __tablename__ = "social_posts"
+    __table_args__ = (
+        Index("ix_social_posts_project_id", "project_id"),
+        Index("ix_social_posts_sched_queue", "publish_status", "auto_publish", "scheduled_at"),
+        Index("ix_social_posts_external_id", "external_platform_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("content_projects.id", ondelete="CASCADE"), nullable=False)
@@ -235,6 +247,7 @@ class Autolist(Base):
 
 class AutolistItem(Base):
     __tablename__ = "autolist_items"
+    __table_args__ = (Index("ix_autolist_items_autolist_id", "autolist_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     autolist_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("autolists.id", ondelete="CASCADE"), nullable=False)
@@ -253,6 +266,7 @@ class AutolistItem(Base):
 
 class PerformanceSnapshot(Base):
     __tablename__ = "performance_snapshots"
+    __table_args__ = (Index("ix_perf_snapshots_post_window", "social_post_id", "window_type"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     social_post_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("social_posts.id", ondelete="CASCADE"), nullable=False)
@@ -303,6 +317,7 @@ class LearnedRule(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
+    __table_args__ = (Index("ix_audit_logs_op_status_created", "operation_status", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)

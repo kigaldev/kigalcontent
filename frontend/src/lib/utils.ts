@@ -1,5 +1,3 @@
-import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
 import type {
   ConversionGoal,
   DurationPreset,
@@ -8,9 +6,7 @@ import type {
   TwoColumnScriptBlock,
 } from "@/types/engine";
 
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+export { toSafeHttpUrl } from "@/lib/urlSafety";
 
 export const DURATION_PRESET_META: Record<
   DurationPreset,

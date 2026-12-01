@@ -6,7 +6,25 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   skill-and-backend-tests:
     runs-on: ubuntu-latest
     steps:
@@ -14,12 +32,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements*.txt
       - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Run Claude Content Engine Skill v2 Tests
         run: python3 -m unittest discover -s claude-content-engine-skill/tests -p "test_*.py" -v
-      - name: Install Backend Dependencies
-        run: pip install -r backend/requirements.txt
+      - name: Install Backend Dev Dependencies
+        run: pip install -r backend/requirements-dev.txt
+      - name: Ruff Syntax & Lint Check
+        run: ruff check --select E9,F63,F7,F82 backend
+      - name: Pip Dependency Audit
+        run: pip-audit -r backend/requirements.txt
       - name: Run Backend Unit & Integration Suite
         working-directory: backend
         run: pytest tests -v
@@ -31,15 +55,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
       - name: Install Frontend Dependencies
         working-directory: frontend
-        run: npm install --legacy-peer-deps
+        run: npm ci --workspaces=false --legacy-peer-deps
       - name: TypeScript Strict Check
         working-directory: frontend
         run: npx tsc --noEmit
       - name: Production Build
         working-directory: frontend
         run: npm run build
+      - name: Production Dependency Audit
+        working-directory: frontend
+        continue-on-error: true
+        run: npm audit --workspaces=false --omit=dev --audit-level=high
 
   bot-checks:
     runs-on: ubuntu-latest
@@ -48,6 +78,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: "npm"
+          cache-dependency-path: bot/package-lock.json
       - name: Install Bot Dependencies
         working-directory: bot
         run: npm ci
@@ -57,10 +89,13 @@ jobs:
       - name: Unit Tests
         working-directory: bot
         run: npm test
+      - name: Production Build
+        working-directory: bot
+        run: npm run build
 
   docker-build:
-    needs: [skill-and-backend-tests, frontend-checks]
-    if: github.ref == 'refs/heads/main'
+    needs: [secret-scan, skill-and-backend-tests, frontend-checks, bot-checks]
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

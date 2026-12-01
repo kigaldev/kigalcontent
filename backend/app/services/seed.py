@@ -12,7 +12,6 @@ from app.models.entities import (
     AuditLog,
     ContentProject,
     CreatorProfile,
-    HookVaultEntry,
     Idea,
     LearnedRule,
     PerformanceSnapshot,

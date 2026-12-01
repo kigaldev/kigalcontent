@@ -11,7 +11,7 @@
 #   6. Despliega stack Docker completo y descarga los modelos en Ollama
 # ==============================================================================
 
-set -eo pipefail
+set -euo pipefail
 
 # Colores para salida interactiva
 RED='\033[0;31m'
@@ -34,7 +34,7 @@ NON_INTERACTIVE=false
 
 # Procesar argumentos CLI
 while [[ $# -gt 0 ]]; do
-  case $1 in
+  case "$1" in
     --check-only)
       CHECK_ONLY=true
       shift
@@ -44,6 +44,10 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --model)
+      if [[ $# -lt 2 ]]; then
+        echo -e "${RED}Error: --model requiere un nombre de modelo.${NC}"
+        exit 1
+      fi
       OVERRIDE_MODEL="$2"
       shift 2
       ;;
@@ -162,10 +166,11 @@ else
 
       if [[ "$INSTALL_DOCKER_REPLY" =~ ^[Ss]$ ]]; then
         echo -e "  → Descargando e instalando Docker..."
-        curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
-        sudo sh /tmp/get-docker.sh
-        rm -f /tmp/get-docker.sh
-        sudo usermod -aG docker "$USER" || true
+        DOCKER_INSTALLER="$(mktemp)"
+        curl -fsSL https://get.docker.com -o "$DOCKER_INSTALLER"
+        sudo sh "$DOCKER_INSTALLER"
+        rm -f "$DOCKER_INSTALLER"
+        sudo usermod -aG docker "${USER:-$(id -un)}" || true
         sudo systemctl enable --now docker
         DOCKER_CMD="docker"
         DOCKER_READY=true
@@ -268,20 +273,66 @@ if [ ! -f .env ]; then
   fi
 fi
 
-# Actualizar o inyectar modelos en .env
+get_env_var() {
+  local key="$1"
+  ACE_ENV_KEY="$key" awk '
+    BEGIN { key = ENVIRON["ACE_ENV_KEY"] }
+    index($0, key "=") == 1 {
+      print substr($0, length(key) + 2)
+      exit
+    }
+  ' .env
+}
+
 update_env_var() {
   local key="$1"
   local val="$2"
-  if grep -q "^${key}=" .env; then
-    # Usar sed compatible tanto en Linux como en macOS
-    if [ "$OS" = "Darwin" ]; then
-      sed -i '' "s|^${key}=.*|${key}=${val}|" .env
-    else
-      sed -i "s|^${key}=.*|${key}=${val}|" .env
-    fi
+  local tmp_file
+  tmp_file="$(mktemp "${PROJECT_ROOT}/.env.XXXXXX")"
+  ACE_ENV_KEY="$key" ACE_ENV_VAL="$val" awk '
+    BEGIN { key = ENVIRON["ACE_ENV_KEY"]; val = ENVIRON["ACE_ENV_VAL"]; updated = 0 }
+    index($0, key "=") == 1 {
+      if (!updated) {
+        print key "=" val
+        updated = 1
+      }
+      next
+    }
+    { print }
+    END {
+      if (!updated) {
+        print key "=" val
+      }
+    }
+  ' .env > "$tmp_file"
+  mv "$tmp_file" .env
+}
+
+generate_secret() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex 32
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c "import secrets; print(secrets.token_hex(32))"
   else
-    echo "${key}=${val}" >> .env
+    od -An -tx1 -N32 /dev/urandom | tr -d ' \n'
   fi
+}
+
+is_missing_or_placeholder() {
+  local raw="${1:-}"
+  raw="${raw%\"}"
+  raw="${raw#\"}"
+  raw="${raw%\'}"
+  raw="${raw#\'}"
+  if [ -z "$raw" ]; then
+    return 0
+  fi
+  case "$raw" in
+    *change-this*|*ace-dev-*|*ace-prod-security-secret*|*ace-jwt-secret*)
+      return 0
+      ;;
+  esac
+  return 1
 }
 
 update_env_var "OLLAMA_MODEL" "$CHOSEN_MODEL"
@@ -289,13 +340,16 @@ update_env_var "OLLAMA_EMBEDDING_MODEL" "$EMBEDDING_MODEL"
 update_env_var "LLM_PROVIDER" "auto"
 update_env_var "OLLAMA_BASE_URL" "http://ollama:11434"
 
-# Si no hay HITL_HMAC_SECRET, generar uno seguro
-CURRENT_HMAC=$(grep "^HITL_HMAC_SECRET=" .env | cut -d'=' -f2- || true)
-if [ -z "$CURRENT_HMAC" ]; then
-  NEW_SECRET=$(openssl rand -hex 32 2>/dev/null || date +%s | sha256sum | head -c 64)
-  update_env_var "HITL_HMAC_SECRET" "$NEW_SECRET"
-  echo -e "  ✓ Generada clave segura HITL_HMAC_SECRET."
-fi
+for secret_key in HITL_HMAC_SECRET JWT_SECRET_KEY; do
+  CURRENT_SECRET="$(get_env_var "$secret_key")"
+  if is_missing_or_placeholder "$CURRENT_SECRET"; then
+    NEW_SECRET="$(generate_secret)"
+    update_env_var "$secret_key" "$NEW_SECRET"
+    echo -e "  ✓ Generada clave segura ${secret_key}."
+  fi
+done
+
+chmod 600 .env 2>/dev/null || true
 
 # Crear directorio de medios si no existe
 mkdir -p media_workspace

@@ -26,6 +26,7 @@ import {
   Zap,
 } from "lucide-react";
 import { apiClient } from "@/lib/api";
+import { toSafeHttpUrl } from "@/lib/urlSafety";
 import type {
   ABPackagingVariant,
   HookCandidate,
@@ -880,9 +881,9 @@ export function LinkedInPlatformVisor({
                           })}
                         </div>
                         <a
-                          href={activeKeyProviderMeta.portalUrl}
+                          href={toSafeHttpUrl(activeKeyProviderMeta.portalUrl) ?? "#"}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-[11px] text-cyan-300 hover:text-cyan-200 underline"
                         >
                           <span>Obtener clave en {activeKeyProviderMeta.portalName}</span>
@@ -1028,7 +1029,7 @@ export function LinkedInPlatformVisor({
                   <a
                     href="https://www.canva.com/create/linkedin-posts/"
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400 text-xs font-semibold text-slate-200 transition"
                   >
                     <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />

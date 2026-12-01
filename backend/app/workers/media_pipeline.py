@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
+import logging
 import re
 import shutil
 import subprocess
@@ -14,7 +14,14 @@ from typing import Any
 from PIL import Image, ImageDraw
 
 from app.core.config import get_settings
+from app.core.url_safety import ensure_path_within
 from app.schemas.contracts import MediaQCReport, WordTimestamp
+
+logger = logging.getLogger(__name__)
+
+_FFMPEG_TIMEOUT_SEC = 300
+_PROBE_TIMEOUT_SEC = 30
+_WHISPER_MODEL_CACHE: dict[tuple[str, str, str], Any] = {}
 
 
 NATIVE_EDITOR_SIGNATURES: dict[str, dict[str, str]] = {
@@ -87,7 +94,7 @@ def synthesize_demo_video_with_silences(output_path: Path, duration_sec: float =
         "-b:a", "192k",
         str(output_path),
     ]
-    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SEC)
     return output_path
 
 
@@ -102,7 +109,7 @@ def probe_media_forensics(input_path: Path) -> dict[str, Any]:
         "-show_streams",
         str(input_path),
     ]
-    proc = subprocess.run(cmd, check=True, capture_output=True, text=True)
+    proc = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=_PROBE_TIMEOUT_SEC)
     raw = json.loads(proc.stdout)
 
     video_stream = next((s for s in raw.get("streams", []) if s.get("codec_type") == "video"), {})
@@ -137,7 +144,7 @@ def detect_silences(
         "-f", "null",
         "-",
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SEC)
     stderr = proc.stderr
 
     starts = [float(m.group(1)) for m in re.finditer(r"silence_start:\s*([0-9.]+)", stderr)]
@@ -212,7 +219,7 @@ def trim_dead_silences(
         "-b:a", "192k",
         str(output_path),
     ]
-    subprocess.run(cmd, check=True, capture_output=True, text=True)
+    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SEC)
     return output_path
 
 
@@ -246,7 +253,7 @@ def normalize_ebu_r128(
         "-f", "null",
         "-",
     ]
-    p1 = subprocess.run(pass1_cmd, check=True, capture_output=True, text=True)
+    p1 = subprocess.run(pass1_cmd, check=True, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SEC)
     stats = _parse_loudnorm_json(p1.stderr)
 
     if stats and stats.get("input_i") not in (None, "-inf"):
@@ -273,7 +280,7 @@ def normalize_ebu_r128(
         "-b:a", "320k",
         str(output_path),
     ]
-    subprocess.run(pass2_cmd, check=True, capture_output=True, text=True)
+    subprocess.run(pass2_cmd, check=True, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SEC)
 
     # Verification pass on normalized audio
     verify_cmd = [
@@ -284,13 +291,22 @@ def normalize_ebu_r128(
         "-f", "null",
         "-",
     ]
-    vp = subprocess.run(verify_cmd, check=True, capture_output=True, text=True)
+    vp = subprocess.run(verify_cmd, check=True, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SEC)
     vstats = _parse_loudnorm_json(vp.stderr)
     raw_i = vstats.get("input_i", str(target_i))
     raw_tp = vstats.get("input_tp", str(target_tp))
     measured_lufs = target_i if raw_i == "-inf" else round(float(raw_i), 2)
     measured_tp = target_tp if raw_tp == "-inf" else round(float(raw_tp), 2)
     return measured_lufs, measured_tp
+
+
+def _get_whisper_model(model_name: str, device: str, compute_type: str) -> Any:
+    key = (model_name, device, compute_type)
+    if key not in _WHISPER_MODEL_CACHE:
+        from faster_whisper import WhisperModel  # type: ignore
+
+        _WHISPER_MODEL_CACHE[key] = WhisperModel(model_name, device=device, compute_type=compute_type)
+    return _WHISPER_MODEL_CACHE[key]
 
 
 def transcribe_word_timestamps(
@@ -312,13 +328,12 @@ def transcribe_word_timestamps(
             check=True,
             capture_output=True,
             text=True,
+            timeout=_FFMPEG_TIMEOUT_SEC,
         )
         try:
-            from faster_whisper import WhisperModel  # type: ignore
-
             settings = get_settings()
             compute_type = "float16" if settings.whisper_device == "cuda" else "int8"
-            model = WhisperModel(settings.whisper_model, device=settings.whisper_device, compute_type=compute_type)
+            model = _get_whisper_model(settings.whisper_model, settings.whisper_device, compute_type)
             # Enable Silero VAD filtering to prevent hallucination loops and timing drift (faster-whisper pattern)
             segments, _ = model.transcribe(
                 tmp_wav_path,
@@ -339,8 +354,8 @@ def transcribe_word_timestamps(
                     )
             if words:
                 return words
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Whisper transcription unavailable or failed; using script timing fallback: %s", exc)
 
     # Without Whisper, spread the script's own words over the audio. No script -> no words
     # (never an invented phrase); confidence 0.0 marks the timings as estimated, not transcribed.
@@ -370,6 +385,22 @@ def _format_ass_time(ms: int) -> str:
     m = (total_sec // 60) % 60
     h = total_sec // 3600
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _sanitize_ass_word(word: str) -> str:
+    return re.sub(r"[\r\n{}\\\[\]]+", "", word).strip()
+
+
+def _escape_ffmpeg_filter_value(val: str) -> str:
+    return (
+        val.replace("\\", r"\\")
+        .replace(":", r"\:")
+        .replace("'", r"\'")
+        .replace("[", r"\[")
+        .replace("]", r"\]")
+        .replace(",", r"\,")
+        .replace(";", r"\;")
+    )
 
 
 def build_dynamic_ass_subtitles(
@@ -407,9 +438,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         end_str = _format_ass_time(chunk[-1].end_ms)
         karaoke_parts = []
         for w in chunk:
+            clean_word = _sanitize_ass_word(w.word).upper()
+            if not clean_word:
+                continue
             dur_cs = max(10, (w.end_ms - w.start_ms) // 10)
-            karaoke_parts.append(f"{{\\k{dur_cs}}}{w.word.upper()}")
-        lines.append(f"Dialogue: 0,{start_str},{end_str},KaraokeSafe,,0,0,0,,{' '.join(karaoke_parts)}")
+            karaoke_parts.append(f"{{\\k{dur_cs}}}{clean_word}")
+        if karaoke_parts:
+            lines.append(f"Dialogue: 0,{start_str},{end_str},KaraokeSafe,,0,0,0,,{' '.join(karaoke_parts)}")
     return header + "\n".join(lines) + "\n"
 
 
@@ -435,13 +470,13 @@ def render_916_master_and_ab_thumbnails(
     ass_path.write_text(ass_content, encoding="utf-8")
 
     # Check if ass/subtitles libass filter is available in local ffmpeg build
-    filters_proc = subprocess.run([ffmpeg, "-filters"], capture_output=True, text=True)
+    filters_proc = subprocess.run([ffmpeg, "-filters"], capture_output=True, text=True, timeout=_PROBE_TIMEOUT_SEC)
     has_ass_filter = " ass " in filters_proc.stdout or " subtitles " in filters_proc.stdout
 
     vf_chain = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
     if has_ass_filter:
         # Use relative filename with cwd=ass_path.parent to avoid Windows drive-letter colon escaping issues in libass
-        escaped_ass = ass_path.name.replace("'", r"\'")
+        escaped_ass = _escape_ffmpeg_filter_value(ass_path.name)
         vf_chain = f"{vf_chain},ass='{escaped_ass}'"
 
     cmd = [
@@ -458,7 +493,7 @@ def render_916_master_and_ab_thumbnails(
         *build_native_editor_ffmpeg_flags(target_platform_signature),
         str(master_output_path.resolve()),
     ]
-    subprocess.run(cmd, cwd=str(ass_path.parent), check=True, capture_output=True, text=True)
+    subprocess.run(cmd, cwd=str(ass_path.parent), check=True, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SEC)
 
     # Generate 1280x720 A/B thumbnails with Pillow
     for path, bg, accent, heading, sub in [
@@ -484,6 +519,7 @@ def run_full_media_pipeline(
     subtitle_y_percent: int = 55,
     generate_demo_source_if_missing: bool = True,
     target_platform_signature: str = "Instagram",
+    allowed_root: Path | None = None,
 ) -> MediaQCReport:
     """Execute end-to-end deterministic FFmpeg + Whisper pipeline and return QC report."""
     settings = get_settings()
@@ -494,15 +530,16 @@ def run_full_media_pipeline(
     if not candidate_path.exists():
         if raw_media_url.startswith(("http://", "https://", "s3://")) or not candidate_path.is_absolute():
             candidate_path = settings.media_workspace_dir / "raw" / f"{project_id}_source.mp4"
+        if allowed_root is not None:
+            ensure_path_within(candidate_path, allowed_root)
         if not candidate_path.exists():
             if not generate_demo_source_if_missing:
                 raise FileNotFoundError(f"Raw media file not found: {raw_media_url}")
             synthesize_demo_video_with_silences(candidate_path, duration_sec=8.0)
+    elif allowed_root is not None:
+        ensure_path_within(candidate_path, allowed_root)
 
-    # Phase 1: Forensics
-    forensics = probe_media_forensics(candidate_path)
-
-    # Phase 2 & 3: Silence Detection (>400ms) & Trimming
+    # Phase 1 & 2: Silence Detection (>400ms) & Trimming
     silences, total_duration = detect_silences(
         candidate_path,
         noise_db=silence_noise_db,

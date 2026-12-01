@@ -17,9 +17,14 @@ CREATE TABLE IF NOT EXISTS creator_profiles (
     workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     creator_code VARCHAR(50) NOT NULL DEFAULT 'CR-001',
     creator_name VARCHAR(255) NOT NULL,
+    age INT,
     personal_brand_tagline TEXT,
     niche VARCHAR(255) NOT NULL,
     target_icp TEXT NOT NULL,
+    project_context TEXT DEFAULT '',
+    strategic_goals JSONB NOT NULL DEFAULT '[]'::jsonb,
+    communication_style VARCHAR(255) DEFAULT '',
+    visual_style VARCHAR(255) DEFAULT '',
     active_goal VARCHAR(64) NOT NULL DEFAULT 'EMAIL_LEAD_CAPTURE',
     content_pillars JSONB NOT NULL DEFAULT '[]'::jsonb,
     conversion_goals_catalog JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -39,10 +44,12 @@ CREATE TABLE IF NOT EXISTS ideas (
     impact_score NUMERIC(4,1) NOT NULL CHECK (impact_score BETWEEN 1.0 AND 10.0),
     confidence_score NUMERIC(4,1) NOT NULL CHECK (confidence_score BETWEEN 1.0 AND 10.0),
     ease_score NUMERIC(4,1) NOT NULL CHECK (ease_score BETWEEN 1.0 AND 10.0),
-    ice_score NUMERIC(4,2) GENERATED ALWAYS AS (ROUND(((impact_score + confidence_score + ease_score) / 3.0)::numeric, 2)) STORED,
-    ice_multiplicative NUMERIC(7,2) GENERATED ALWAYS AS (ROUND((impact_score * confidence_score * ease_score)::numeric, 2)) STORED,
+    ice_score NUMERIC(4,2) NOT NULL DEFAULT 0.0,
+    ice_multiplicative NUMERIC(7,2) NOT NULL DEFAULT 0.0,
     tam_classification VARCHAR(50) NOT NULL DEFAULT 'CORE_80',
     triage_status VARCHAR(50) NOT NULL DEFAULT 'UNPRIORITIZED',
+    context_notes TEXT,
+    target_platforms JSONB NOT NULL DEFAULT '[]'::jsonb,
     research_dossier JSONB NOT NULL DEFAULT '{}'::jsonb,
     semantic_embedding vector(1536),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -189,10 +196,77 @@ CREATE OR REPLACE VIEW content_assets AS SELECT * FROM content_projects;
 CREATE OR REPLACE VIEW media_productions AS SELECT * FROM video_assets;
 CREATE OR REPLACE VIEW publications AS SELECT * FROM social_posts;
 
+-- 12. Tablas adicionales del Estudio (Credenciales, Media, Inspiración y Autolistas)
+CREATE TABLE IF NOT EXISTS autolists (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name VARCHAR(255) NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    channels JSONB NOT NULL DEFAULT '[]'::jsonb,
+    schedule_slots JSONB NOT NULL DEFAULT '[]'::jsonb,
+    timezone VARCHAR(64) NOT NULL DEFAULT 'Europe/Madrid',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    repeat_loop BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS autolist_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    autolist_id UUID NOT NULL REFERENCES autolists(id) ON DELETE CASCADE,
+    project_id UUID REFERENCES content_projects(id) ON DELETE SET NULL,
+    title VARCHAR(255),
+    post_body TEXT NOT NULL,
+    first_comment TEXT,
+    media_url TEXT,
+    position INT NOT NULL DEFAULT 0,
+    last_published_at TIMESTAMP WITH TIME ZONE,
+    times_published INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS social_credentials (
+    channel VARCHAR(50) PRIMARY KEY,
+    access_token TEXT NOT NULL DEFAULT '',
+    person_urn VARCHAR(255),
+    account_name VARCHAR(255),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS publishing_media_assets (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    filename VARCHAR(255) NOT NULL,
+    content_type VARCHAR(100) NOT NULL DEFAULT 'image/jpeg',
+    data_b64 TEXT NOT NULL,
+    size_bytes INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS inspiration_references (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title VARCHAR(255) NOT NULL,
+    media_type VARCHAR(40) NOT NULL DEFAULT 'reel_video',
+    source_url TEXT,
+    thumbnail_url TEXT,
+    what_i_like TEXT NOT NULL DEFAULT '',
+    ai_breakdown JSONB NOT NULL DEFAULT '{}'::jsonb,
+    apply_to_future BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Índices de Rendimiento y Búsqueda Vectorial
 CREATE INDEX IF NOT EXISTS idx_content_projects_state ON content_projects(workspace_id, current_state);
+CREATE INDEX IF NOT EXISTS ix_content_projects_state_updated ON content_projects(current_state, updated_at);
+CREATE INDEX IF NOT EXISTS ix_content_projects_source_created ON content_projects(source_origin, created_at);
+CREATE INDEX IF NOT EXISTS ix_scripts_project_id ON scripts(project_id);
+CREATE INDEX IF NOT EXISTS ix_video_assets_project_id ON video_assets(project_id);
 CREATE INDEX IF NOT EXISTS idx_social_posts_channel_status ON social_posts(channel, publish_status);
+CREATE INDEX IF NOT EXISTS ix_social_posts_project_id ON social_posts(project_id);
+CREATE INDEX IF NOT EXISTS ix_social_posts_sched_queue ON social_posts(publish_status, auto_publish, scheduled_at);
+CREATE INDEX IF NOT EXISTS ix_social_posts_external_id ON social_posts(external_platform_id);
 CREATE INDEX IF NOT EXISTS idx_performance_snapshots_window ON performance_snapshots(social_post_id, window_type);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_workspace ON audit_logs(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_op_status_created ON audit_logs(operation_status, created_at);
+CREATE INDEX IF NOT EXISTS ix_autolist_items_autolist_id ON autolist_items(autolist_id);
 CREATE INDEX IF NOT EXISTS idx_hook_vault_vector ON hook_vault USING hnsw (semantic_vector vector_cosine_ops);
 CREATE INDEX IF NOT EXISTS idx_ideas_vector ON ideas USING hnsw (semantic_embedding vector_cosine_ops);

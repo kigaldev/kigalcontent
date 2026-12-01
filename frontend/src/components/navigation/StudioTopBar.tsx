@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   ChevronRight,
   Compass,
@@ -43,7 +44,6 @@ const TOOL_LABELS: Record<ActiveStudioTab, string> = {
 const PUBLISHING_SUBTAB_LABELS: Record<PublishingSubTab, string> = {
   planner: "Planificador Editorial",
   "copy-native": "Copy por Red y Huella",
-  autolists: "Autolistas Evergreen",
   "kigalchat-dm": "KigalChat Auto-DM",
   "hitl-audit": "Publicación Directa",
 };
@@ -66,7 +66,21 @@ export function StudioTopBar({
     selectedProjectId,
     setSelectedProjectId,
     creatorProfile,
-  } = useEngineStore();
+  } = useEngineStore(
+    useShallow((s) => ({
+      activeTab: s.activeTab,
+      publishingSubTab: s.publishingSubTab,
+      isNavDrawerOpen: s.isNavDrawerOpen,
+      setNavDrawerOpen: s.setNavDrawerOpen,
+      setCreationGuideOpen: s.setCreationGuideOpen,
+      navigateToTool: s.navigateToTool,
+      backendOnline: s.backendOnline,
+      projects: s.projects,
+      selectedProjectId: s.selectedProjectId,
+      setSelectedProjectId: s.setSelectedProjectId,
+      creatorProfile: s.creatorProfile,
+    }))
+  );
 
   const [isProfileBubbleOpen, setIsProfileBubbleOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);

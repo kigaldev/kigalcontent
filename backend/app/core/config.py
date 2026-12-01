@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -75,6 +76,54 @@ class Settings(BaseSettings):
     hitl_hmac_secret: str = Field(default="ace-dev-hmac-secret-256-bit-do-not-use-in-prod")
     jwt_secret_key: str = Field(default="ace-dev-jwt-secret-key")
     hitl_token_ttl_seconds: int = Field(default=3600)
+    cors_allowed_origins: str = Field(
+        default="http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,https://kigalcontent.vercel.app"
+    )
+    cors_allowed_origin_regex: str = Field(
+        default=r"^https://kigalcontent(-[a-z0-9-]+)?\.vercel\.app$"
+    )
+    studio_api_key: str = Field(default="")
+    webhook_secret: str = Field(default="")
+    credential_encryption_key: str = Field(default="")
+    public_base_url: str = Field(default="")
+    rate_limit_enabled: bool = Field(default=True)
+    rate_limit_rpm: int = Field(default=120)
+
+    @model_validator(mode="after")
+    def _warn_insecure_production_defaults(self) -> "Settings":
+        if self.app_env.lower() == "production":
+            issues: list[str] = []
+            hmac_lower = self.hitl_hmac_secret.strip().lower()
+            if (
+                not hmac_lower
+                or "dev" in hmac_lower
+                or "example" in hmac_lower
+                or "do-not-use" in hmac_lower
+            ):
+                issues.append("HITL_HMAC_SECRET uses a dev/example placeholder or is empty")
+
+            jwt_lower = self.jwt_secret_key.strip().lower()
+            if (
+                not jwt_lower
+                or "dev" in jwt_lower
+                or "example" in jwt_lower
+                or jwt_lower == "ace-dev-jwt-secret-key"
+            ):
+                issues.append("JWT_SECRET_KEY uses a dev/example placeholder or is empty")
+
+            if not self.studio_api_key.strip():
+                issues.append("STUDIO_API_KEY is empty")
+
+            if issues:
+                msg = (
+                    "Production security configuration warning: "
+                    + "; ".join(issues)
+                    + ". Configure strong environment secrets immediately."
+                )
+                logging.getLogger("app.security").warning(msg)
+                if os.environ.get("STRICT_PROD_SECRETS") == "1":
+                    raise RuntimeError(msg)
+        return self
 
     # Database & Supabase
     database_url: str = Field(default_factory=_default_db_url)

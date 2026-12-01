@@ -8,6 +8,7 @@ import React, {
   useState,
   type KeyboardEvent,
 } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   BarChart3,
   Check,
@@ -246,7 +247,16 @@ export function AdsCampaignStudioView({
     backendOnline,
     showToast,
     setProjects,
-  } = useEngineStore();
+  } = useEngineStore(
+    useShallow((s) => ({
+      selectedDetail: s.selectedDetail,
+      selectedProjectId: s.selectedProjectId,
+      creatorProfile: s.creatorProfile,
+      backendOnline: s.backendOnline,
+      showToast: s.showToast,
+      setProjects: s.setProjects,
+    }))
+  );
 
   const resultTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [activeResultTab, setActiveResultTab] =
@@ -1092,12 +1102,14 @@ export function AdsCampaignStudioView({
           aria-labelledby="ads-tab-linkedin-library"
           hidden={activeResultTab !== "linkedin-library"}
         >
-          <LinkedInAdsLibraryExplorer
-            onIdeaImported={handleIdeaImported}
-            onUseAdAsReference={(refTopic, advertiser) =>
-              void handleUseAdAsReference(refTopic, advertiser)
-            }
-          />
+          {activeResultTab === "linkedin-library" && (
+            <LinkedInAdsLibraryExplorer
+              onIdeaImported={handleIdeaImported}
+              onUseAdAsReference={(refTopic, advertiser) =>
+                void handleUseAdAsReference(refTopic, advertiser)
+              }
+            />
+          )}
         </div>
 
         {/* =============================================================== */}
