@@ -621,6 +621,7 @@ class SocialPostResponse(BaseModel):
 class SocialPublishExecuteRequest(BaseModel):
     project_id: UUID
     channels: list[SocialChannel]
+    social_post_id: UUID | None = None
     hitl_token: str | None = None
     actor: str = "creator"
 

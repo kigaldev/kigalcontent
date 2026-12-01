@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Check,
   ChevronDown,
   ChevronUp,
   Image as ImageIcon,
@@ -19,7 +20,8 @@ import {
 } from "lucide-react";
 import { apiClient } from "@/lib/api";
 
-export type VisualAiEngine = "z_image" | "nano_banana" | "gpt_images" | "svg_local";
+export type VisualAiEngine = "svg_local" | "z_image" | "nano_banana" | "gpt_images";
+export type BrandThemeId = "criterio" | "implementacion" | "papel";
 
 export interface EditableSlidePlan {
   slide_number: number;
@@ -42,11 +44,75 @@ interface CarouselAndImageSimpleStudioProps {
   backendOnline: boolean;
   carouselUrls: string[];
   setCarouselUrls: React.Dispatch<React.SetStateAction<string[]>>;
+  excludedUrls: Record<string, boolean>;
+  setExcludedUrls: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
   mediaUrl: string;
   setMediaUrl: React.Dispatch<React.SetStateAction<string>>;
+  singleImageSelected: boolean;
+  setSingleImageSelected: React.Dispatch<React.SetStateAction<boolean>>;
   onPreviewSlideSelect?: (idx: number) => void;
   showToast: (type: "success" | "error" | "info", msg: string) => void;
 }
+
+interface BrandThemePalette {
+  id: BrandThemeId;
+  label: string;
+  subtitle: string;
+  bg: string;
+  surface: string;
+  border: string;
+  text: string;
+  textMuted: string;
+  accent: string;
+  resultAccent: string;
+  logoPath: string;
+  isDark: boolean;
+}
+
+const BRAND_THEMES: Record<BrandThemeId, BrandThemePalette> = {
+  criterio: {
+    id: "criterio",
+    label: "🎯 Criterio · El Mapa (Oscuro)",
+    subtitle: "kikegallego.com · Fondo sólido #0B0D10 + señal #28D9FF",
+    bg: "#0B0D10",
+    surface: "#14181F",
+    border: "rgba(237, 239, 241, 0.14)",
+    text: "#EDEFF1",
+    textMuted: "#B7BDC5",
+    accent: "#28D9FF",
+    resultAccent: "#4EF4A3",
+    logoPath: "/brand/kigaldev-monogram-console.svg",
+    isDark: true,
+  },
+  implementacion: {
+    id: "implementacion",
+    label: "⚡ Implementación · Kigaldev (Claro)",
+    subtitle: "kigaldev.com · Papel limpio #F5F6FA + índigo #4F46E5",
+    bg: "#F5F6FA",
+    surface: "#EEF0FF",
+    border: "rgba(20, 22, 39, 0.12)",
+    text: "#141627",
+    textMuted: "#475569",
+    accent: "#4F46E5",
+    resultAccent: "#059669",
+    logoPath: "/brand/kigaldev-monogram.svg",
+    isDark: false,
+  },
+  papel: {
+    id: "papel",
+    label: "📄 Documento Editorial (Papel)",
+    subtitle: "Estilo checklist/guía · Papel cálido #F4F4F1 + tinta #0B0D10",
+    bg: "#F4F4F1",
+    surface: "#E8E8E2",
+    border: "rgba(11, 13, 16, 0.14)",
+    text: "#0B0D10",
+    textMuted: "#4B5563",
+    accent: "#0E7490",
+    resultAccent: "#059669",
+    logoPath: "/brand/kigaldev-monogram.svg",
+    isDark: false,
+  },
+};
 
 const ROLE_OPTIONS: Array<{ value: string; label: string; defaultObj: string }> = [
   {
@@ -71,26 +137,22 @@ const ROLE_OPTIONS: Array<{ value: string; label: string; defaultObj: string }> 
   },
 ];
 
-const ENGINE_OPTIONS: Array<{ id: VisualAiEngine; label: string; hint: string }> = [
+const ENGINE_OPTIONS: Array<{ id: VisualAiEngine; label: string }> = [
+  {
+    id: "svg_local",
+    label: "✨ Marca Limpia @kikegallego_ (Instantáneo · Recomendado)",
+  },
   {
     id: "z_image",
-    label: "⚡ Mi MiniPC Gratis (Z-Image)",
-    hint: "Genera fondos fotográficos en tu propia gráfica (0 €)",
+    label: "⚡ Marca + Ilustración MiniPC Gratis (Z-Image)",
   },
   {
     id: "nano_banana",
-    label: "🍌 Google Gemini Imagen",
-    hint: "Generación rápida en la nube con tu API de Gemini",
+    label: "🍌 Marca + Ilustración Google Gemini",
   },
   {
     id: "gpt_images",
-    label: "🎨 OpenAI GPT Imagen",
-    hint: "Usa tu clave de OpenAI si la tienes conectada",
-  },
-  {
-    id: "svg_local",
-    label: "📊 Fondo Oscuro Limpio (Instantáneo)",
-    hint: "Crea la tarjeta al instante sin esperar a la IA",
+    label: "🎨 Marca + Ilustración OpenAI GPT",
   },
 ];
 
@@ -132,7 +194,7 @@ async function loadImageElement(src: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("No se pudo cargar la imagen base."));
+    img.onerror = () => reject(new Error("No se pudo cargar la imagen."));
     img.src = src;
   });
 }
@@ -154,7 +216,7 @@ async function convertFileToJpegPayload(file: File): Promise<{
     canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas no disponible.");
-    ctx.fillStyle = "#070B14";
+    ctx.fillStyle = "#0B0D10";
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(img, 0, 0, width, height);
     const stem = file.name.replace(/\.[^.]+$/, "") || "slide";
@@ -169,11 +231,16 @@ async function convertFileToJpegPayload(file: File): Promise<{
 }
 
 /**
- * Renders a crisp 1080x1350 (4:5) slide image combining optional AI background art
- * with clean, zero-typo Spanish typography (headline, subtext, slide counter & swipe cue).
+ * Renders an authentic 1080x1350 (4:5) editorial slide following @kikegallego_ / Kigaldev brand kit:
+ * - Solid clean editorial canvas (#0B0D10, #F5F6FA, or #F4F4F1) — ZERO generic AI color gradients!
+ * - Official KG monogram SVG in top-left corner (exact 100:80 ratio, never stretched or rotated).
+ * - Optional AI illustration framed cleanly in an editorial inset card (not muddied behind dark fog).
+ * - Crisp Space Grotesk / IBM Plex typography with generous breathing room.
  */
-async function composeSlideJpegBase64(opts: {
-  bgSourceUrl?: string | null;
+async function composeBrandedSlideJpegBase64(opts: {
+  theme: BrandThemePalette;
+  showLogo: boolean;
+  aiVisualUrl?: string | null;
   stampText: boolean;
   headline: string;
   subtext: string;
@@ -185,31 +252,29 @@ async function composeSlideJpegBase64(opts: {
 }): Promise<string> {
   const W = 1080;
   const H = 1350;
+  const padX = 92;
+  const contentW = W - padX * 2;
+  const { theme } = opts;
+
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("El navegador no soporta lienzo de imagen.");
 
-  // 1. Base studio dark gradient
-  const baseGrad = ctx.createLinearGradient(0, 0, W, H);
-  baseGrad.addColorStop(0, "#050914");
-  baseGrad.addColorStop(0.55, "#0B1326");
-  baseGrad.addColorStop(1, "#060A14");
-  ctx.fillStyle = baseGrad;
+  // 1. Solid authentic brand background (NO generic AI gradients)
+  ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle ambient glow when no background image or dark studio mode
-  const glow = ctx.createRadialGradient(W * 0.78, H * 0.22, 30, W * 0.78, H * 0.22, 520);
-  glow.addColorStop(0, "rgba(34, 211, 238, 0.22)");
-  glow.addColorStop(1, "rgba(34, 211, 238, 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
+  // Subtle architectural framing border
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(42, 42, W - 84, H - 84);
 
-  // 2. Draw AI background image (cover fit) if present
-  if (opts.bgSourceUrl) {
+  // If user disabled text stamping AND provided an AI image, render full-bleed clean visual + small KG logo
+  if (!opts.stampText && opts.aiVisualUrl) {
     try {
-      const img = await loadImageElement(opts.bgSourceUrl);
+      const img = await loadImageElement(opts.aiVisualUrl);
       const imgRatio = (img.width || W) / (img.height || H);
       const targetRatio = W / H;
       let drawW = W;
@@ -227,127 +292,213 @@ async function composeSlideJpegBase64(opts: {
       }
       ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
     } catch {
-      // Keep clean studio gradient if image fails to load
+      // keep solid brand bg
+    }
+    if (opts.showLogo) {
+      try {
+        const logoImg = await loadImageElement(theme.logoPath);
+        ctx.drawImage(logoImg, 68, 68, 70, 56);
+      } catch {
+        // ignore logo failure
+      }
+    }
+    return canvas.toDataURL("image/jpeg", 0.93);
+  }
+
+  // 2. Top Brand Header: Official KG Monogram (top-left) + Handle + Slide Counter (top-right)
+  let headerLeftX = padX;
+  if (opts.showLogo) {
+    try {
+      const logoImg = await loadImageElement(theme.logoPath);
+      // Exact 100:80 ratio -> 60x48 px (crisp, never stretched or rotated)
+      ctx.drawImage(logoImg, padX, 82, 60, 48);
+      headerLeftX = padX + 78;
+    } catch {
+      // Fallback crisp KG monogram text if SVG fails
+      ctx.font = "700 32px 'Space Grotesk', system-ui, sans-serif";
+      ctx.fillStyle = theme.text;
+      ctx.textBaseline = "middle";
+      ctx.fillText("KG", padX, 106);
+      headerLeftX = padX + 64;
     }
   }
 
-  if (!opts.stampText) {
-    return canvas.toDataURL("image/jpeg", 0.92);
-  }
-
-  // 3. Readability gradient overlay so text is 100% legible over any AI photo
-  const scrim = ctx.createLinearGradient(0, 0, 0, H);
-  scrim.addColorStop(0, "rgba(5, 9, 20, 0.55)");
-  scrim.addColorStop(0.38, "rgba(5, 9, 20, 0.35)");
-  scrim.addColorStop(0.68, "rgba(5, 9, 20, 0.82)");
-  scrim.addColorStop(1, "rgba(5, 9, 20, 0.95)");
-  ctx.fillStyle = scrim;
-  ctx.fillRect(0, 0, W, H);
-
-  const padX = 84;
-  const contentW = W - padX * 2;
-
-  // 4. Top header: Author handle + Slide counter pill
-  ctx.font = "600 26px system-ui, -apple-system, Segoe UI, sans-serif";
-  ctx.fillStyle = "rgba(226, 232, 240, 0.9)";
+  ctx.font = "500 24px 'IBM Plex Mono', ui-monospace, Consolas, monospace";
+  ctx.fillStyle = theme.textMuted;
   ctx.textBaseline = "middle";
-  ctx.fillText(opts.authorHandle || opts.authorName, padX, 88);
+  ctx.fillText(opts.authorHandle || "@kikegallego_", headerLeftX, 106);
 
   if (opts.totalSlides > 1) {
-    const counterText = `${String(opts.slideNumber).padStart(2, "0")} / ${String(
+    const counter = `${String(opts.slideNumber).padStart(2, "0")} / ${String(
       opts.totalSlides
     ).padStart(2, "0")}`;
-    ctx.font = "700 24px ui-monospace, SFMono-Regular, Consolas, monospace";
-    const pillW = ctx.measureText(counterText).width + 44;
-    const pillX = W - padX - pillW;
-    const pillY = 64;
-    ctx.fillStyle = "rgba(8, 15, 30, 0.82)";
-    ctx.beginPath();
-    ctx.roundRect(pillX, pillY, pillW, 48, 24);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(34, 211, 238, 0.55)";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = "#67E8F9";
-    ctx.fillText(counterText, pillX + 22, pillY + 25);
+    ctx.font = "600 24px 'IBM Plex Mono', ui-monospace, Consolas, monospace";
+    const cW = ctx.measureText(counter).width;
+    ctx.fillStyle = theme.accent;
+    ctx.fillText(counter, W - padX - cW, 106);
   }
 
-  // 5. Accent line + Headline + Subtext anchored cleanly in lower half
-  const hlText = opts.headline.trim();
-  const subText = opts.subtext.trim();
-
-  ctx.font =
-    opts.role === "HOOK_COVER"
-      ? "800 68px system-ui, -apple-system, Segoe UI, sans-serif"
-      : "800 58px system-ui, -apple-system, Segoe UI, sans-serif";
-  const hlLineH = opts.role === "HOOK_COVER" ? 80 : 70;
-  const hlLines = hlText ? wrapCanvasText(ctx, hlText, contentW, 4) : [];
-
-  ctx.font = "500 34px system-ui, -apple-system, Segoe UI, sans-serif";
-  const subLineH = 46;
-  const subLines = subText ? wrapCanvasText(ctx, subText, contentW, 4) : [];
-
-  const totalTextBlockH =
-    hlLines.length * hlLineH + (subLines.length > 0 ? 28 + subLines.length * subLineH : 0);
-  let cursorY = Math.max(560, H - 210 - totalTextBlockH);
-
-  // Accent bar above headline
-  ctx.fillStyle = opts.role === "CTA" ? "#F59E0B" : "#22D3EE";
+  // Thin editorial divider line under header
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.roundRect(padX, cursorY - 30, 88, 8, 4);
-  ctx.fill();
+  ctx.moveTo(padX, 162);
+  ctx.lineTo(W - padX, 162);
+  ctx.stroke();
 
-  // Draw Headline
-  ctx.font =
-    opts.role === "HOOK_COVER"
-      ? "800 68px system-ui, -apple-system, Segoe UI, sans-serif"
-      : "800 58px system-ui, -apple-system, Segoe UI, sans-serif";
-  ctx.fillStyle = "#FFFFFF";
+  // 3. Optional AI Illustration in a clean editorial framed window (upper middle)
+  let textStartY = 260;
+  if (opts.aiVisualUrl) {
+    try {
+      const img = await loadImageElement(opts.aiVisualUrl);
+      const frameX = padX;
+      const frameY = 204;
+      const frameW = contentW;
+      const frameH = 440;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(frameX, frameY, frameW, frameH, 20);
+      ctx.clip();
+
+      const imgRatio = (img.width || frameW) / (img.height || frameH);
+      const frameRatio = frameW / frameH;
+      let dW = frameW;
+      let dH = frameH;
+      let dX = frameX;
+      let dY = frameY;
+      if (imgRatio > frameRatio) {
+        dH = frameH;
+        dW = frameH * imgRatio;
+        dX = frameX - (dW - frameW) / 2;
+      } else {
+        dW = frameW;
+        dH = frameW / imgRatio;
+        dY = frameY - (dH - frameH) / 2;
+      }
+      ctx.drawImage(img, dX, dY, dW, dH);
+      ctx.restore();
+
+      ctx.strokeStyle = theme.border;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(frameX, frameY, frameW, frameH, 20);
+      ctx.stroke();
+
+      textStartY = frameY + frameH + 64;
+    } catch {
+      // Keep pure editorial layout if AI image fails
+    }
+  } else {
+    // Pure brand editorial layout: large mono step number or clean role tag with generous air
+    if (opts.role === "VALUE" && opts.slideNumber > 1) {
+      const numLabel = String(opts.slideNumber - 1).padStart(2, "0");
+      ctx.font = "700 120px 'IBM Plex Mono', ui-monospace, Consolas, monospace";
+      ctx.fillStyle = theme.accent;
+      ctx.textBaseline = "top";
+      ctx.fillText(numLabel, padX, 240);
+      textStartY = 415;
+    } else if (opts.role === "HOOK_COVER") {
+      // Clean signal tag pill
+      const tag = "GUÍA PRÁCTICA";
+      ctx.font = "600 22px 'IBM Plex Mono', ui-monospace, Consolas, monospace";
+      const tw = ctx.measureText(tag).width + 36;
+      ctx.fillStyle = theme.surface;
+      ctx.beginPath();
+      ctx.roundRect(padX, 260, tw, 46, 8);
+      ctx.fill();
+      ctx.strokeStyle = theme.accent;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = theme.accent;
+      ctx.textBaseline = "middle";
+      ctx.fillText(tag, padX + 18, 283);
+      textStartY = 360;
+    } else if (opts.role === "CTA") {
+      const tag = "SIGUIENTE PASO";
+      ctx.font = "600 22px 'IBM Plex Mono', ui-monospace, Consolas, monospace";
+      const tw = ctx.measureText(tag).width + 36;
+      ctx.fillStyle = theme.surface;
+      ctx.beginPath();
+      ctx.roundRect(padX, 280, tw, 46, 8);
+      ctx.fill();
+      ctx.fillStyle = theme.accent;
+      ctx.textBaseline = "middle";
+      ctx.fillText(tag, padX + 18, 303);
+      textStartY = 385;
+    } else {
+      textStartY = 310;
+    }
+  }
+
+  // 4. Signal Accent Bar (single crisp brand accent — per marca.md)
+  ctx.fillStyle = opts.role === "PROOF" ? theme.resultAccent : theme.accent;
+  ctx.fillRect(padX, textStartY, 72, 6);
+
+  // 5. Crisp Headline (Space Grotesk bold)
+  const hlSize = opts.aiVisualUrl ? 56 : opts.role === "HOOK_COVER" ? 74 : 64;
+  const hlLineH = Math.round(hlSize * 1.18);
+  ctx.font = `700 ${hlSize}px 'Space Grotesk', system-ui, -apple-system, sans-serif`;
+  ctx.fillStyle = theme.text;
   ctx.textBaseline = "top";
+  const hlLines = wrapCanvasText(ctx, opts.headline.trim(), contentW, 4);
+  let cursorY = textStartY + 32;
   for (const line of hlLines) {
     ctx.fillText(line, padX, cursorY);
     cursorY += hlLineH;
   }
 
-  // Draw Subtext
-  if (subLines.length > 0) {
-    cursorY += 22;
-    ctx.font = "500 34px system-ui, -apple-system, Segoe UI, sans-serif";
-    ctx.fillStyle = "#CBD5E1";
+  // 6. Supporting Text (IBM Plex Sans — generous air)
+  const cleanSub = opts.subtext.trim();
+  if (cleanSub) {
+    cursorY += 30;
+    const subSize = opts.aiVisualUrl ? 32 : 36;
+    const subLineH = Math.round(subSize * 1.42);
+    ctx.font = `400 ${subSize}px 'IBM Plex Sans', system-ui, -apple-system, sans-serif`;
+    ctx.fillStyle = theme.textMuted;
+    const subLines = wrapCanvasText(ctx, cleanSub, contentW, 5);
     for (const line of subLines) {
+      if (cursorY + subLineH > H - 175) break;
       ctx.fillText(line, padX, cursorY);
       cursorY += subLineH;
     }
   }
 
-  // 6. Footer cue ("Desliza →" on carousel slides except last)
-  ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+  // 7. Clean Editorial Footer
+  ctx.strokeStyle = theme.border;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(padX, H - 122);
-  ctx.lineTo(W - padX, H - 122);
+  ctx.moveTo(padX, H - 146);
+  ctx.lineTo(W - padX, H - 146);
   ctx.stroke();
 
-  ctx.font = "600 25px system-ui, -apple-system, Segoe UI, sans-serif";
-  ctx.fillStyle = "rgba(148, 163, 184, 0.9)";
+  const domainText =
+    theme.id === "implementacion" ? "kigaldev.com" : "kikegallego.com";
+  ctx.font = "500 24px 'IBM Plex Mono', ui-monospace, Consolas, monospace";
+  ctx.fillStyle = theme.textMuted;
   ctx.textBaseline = "middle";
-  ctx.fillText(opts.authorName, padX, H - 74);
+  ctx.fillText(`${opts.authorName} · ${domainText}`, padX, H - 94);
 
   if (opts.totalSlides > 1 && opts.slideNumber < opts.totalSlides) {
-    const swipeTxt = "Desliza →";
-    ctx.font = "700 26px system-ui, -apple-system, Segoe UI, sans-serif";
-    const swW = ctx.measureText(swipeTxt).width;
-    ctx.fillStyle = "#22D3EE";
-    ctx.fillText(swipeTxt, W - padX - swW, H - 74);
+    const swipe = "Desliza →";
+    ctx.font = "700 25px 'Space Grotesk', system-ui, sans-serif";
+    const swW = ctx.measureText(swipe).width;
+    ctx.fillStyle = theme.accent;
+    ctx.fillText(swipe, W - padX - swW, H - 94);
   } else if (opts.role === "CTA") {
-    const ctaBadge = "Guarda y comenta ★";
-    ctx.font = "700 25px system-ui, -apple-system, Segoe UI, sans-serif";
-    const cbW = ctx.measureText(ctaBadge).width;
-    ctx.fillStyle = "#FBBF24";
-    ctx.fillText(ctaBadge, W - padX - cbW, H - 74);
+    const ctaPill = "Guarda este post";
+    ctx.font = "700 23px 'Space Grotesk', system-ui, sans-serif";
+    const pW = ctx.measureText(ctaPill).width + 36;
+    const pX = W - padX - pW;
+    ctx.fillStyle = theme.accent;
+    ctx.beginPath();
+    ctx.roundRect(pX, H - 116, pW, 44, 10);
+    ctx.fill();
+    ctx.fillStyle = theme.isDark ? "#0B0D10" : "#FFFFFF";
+    ctx.fillText(ctaPill, pX + 18, H - 94);
   }
 
-  return canvas.toDataURL("image/jpeg", 0.92);
+  return canvas.toDataURL("image/jpeg", 0.93);
 }
 
 export function CarouselAndImageSimpleStudio({
@@ -360,13 +511,21 @@ export function CarouselAndImageSimpleStudio({
   backendOnline,
   carouselUrls,
   setCarouselUrls,
+  excludedUrls,
+  setExcludedUrls,
   mediaUrl,
   setMediaUrl,
+  singleImageSelected,
+  setSingleImageSelected,
   onPreviewSlideSelect,
   showToast,
 }: CarouselAndImageSimpleStudioProps) {
-  const [engine, setEngine] = useState<VisualAiEngine>("z_image");
+  const [brandThemeId, setBrandThemeId] = useState<BrandThemeId>("criterio");
+  const [showLogo, setShowLogo] = useState(true);
+  const [engine, setEngine] = useState<VisualAiEngine>("svg_local");
   const [stampTextOnImage, setStampTextOnImage] = useState(true);
+
+  const activeTheme = BRAND_THEMES[brandThemeId];
 
   // Carousel guided plan state
   const [slidesPlan, setSlidesPlan] = useState<EditableSlidePlan[]>([]);
@@ -392,6 +551,12 @@ export function CarouselAndImageSimpleStudio({
 
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
+  const selectedCarouselCount = carouselUrls.filter((u) => !excludedUrls[u]).length;
+
+  const toggleCarouselUrlSelected = (url: string) => {
+    setExcludedUrls((prev) => ({ ...prev, [url]: !prev[url] }));
+  };
+
   const detectSlideCount = (): number => {
     const m = `${postTitle} ${postBody}`.match(/(\d{1,2})\s*(?:slides|diapositivas|preguntas|cosas|pasos)/i);
     if (m) {
@@ -401,7 +566,7 @@ export function CarouselAndImageSimpleStudio({
     return 6;
   };
 
-  // --- STEP 1: Propose Carousel Plan (Objective + Text + Background Prompt per slide) ---
+  // --- STEP 1: Propose Carousel Plan ---
   const handleBuildCarouselPlan = async () => {
     if (!backendOnline) {
       showToast("error", "Sin conexión con el servidor para preparar las diapositivas.");
@@ -435,7 +600,7 @@ export function CarouselAndImageSimpleStudio({
       setSlidesPlan(built);
       showToast(
         "success",
-        `✅ Propuesta de ${built.length} diapositivas lista. Revisa los textos y pulsa Crear.`
+        `✅ ${built.length} diapositivas preparadas con tu estilo de marca. Revisa los textos y pulsa Crear.`
       );
     } catch (err) {
       showToast(
@@ -498,12 +663,14 @@ export function CarouselAndImageSimpleStudio({
 
   const handleMovePlannedSlide = (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
-    if (target < 0 || target >= slidesPlan.length) return;
-    setSlidesPlan((prev) => {
-      const copy = [...prev];
-      [copy[idx], copy[target]] = [copy[target], copy[idx]];
-      return copy.map((s, i) => ({ ...s, slide_number: i + 1 }));
-    });
+    if (target < 0 || target >= Math.max(slidesPlan.length, carouselUrls.length)) return;
+    if (idx < slidesPlan.length && target < slidesPlan.length) {
+      setSlidesPlan((prev) => {
+        const copy = [...prev];
+        [copy[idx], copy[target]] = [copy[target], copy[idx]];
+        return copy.map((s, i) => ({ ...s, slide_number: i + 1 }));
+      });
+    }
     setCarouselUrls((prev) => {
       if (idx >= prev.length || target >= prev.length) return prev;
       const copy = [...prev];
@@ -522,13 +689,13 @@ export function CarouselAndImageSimpleStudio({
         body: `${slide.objective}. ${slide.subtext}`,
         channel,
         visual_type: "CAROUSEL",
-        provider: engine,
+        provider: engine === "svg_local" ? "z_image" : engine,
         mode: "single",
         user_idea: `${slide.headline} — ${slide.subtext}`,
       });
       updateSlideField(idx, "prompt", res.prompt);
       setOpenPromptSlides((prev) => ({ ...prev, [idx]: true }));
-      showToast("success", `🪄 Prompt del fondo #${idx + 1} mejorado.`);
+      showToast("success", `🪄 Prompt de la ilustración #${idx + 1} mejorado.`);
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Error mejorando el prompt");
     } finally {
@@ -536,7 +703,6 @@ export function CarouselAndImageSimpleStudio({
     }
   };
 
-  // Generate (or re-stamp text only) for one carousel slide
   const generateSingleCarouselSlide = async (
     idx: number,
     reuseExistingBg = false
@@ -570,13 +736,15 @@ export function CarouselAndImageSimpleStudio({
         prompt: promptToUse,
         author_name: authorName,
         width: 1024,
-        height: 1280,
+        height: 768,
       });
       rawBg = gen.image_url;
     }
 
-    const composedDataUrl = await composeSlideJpegBase64({
-      bgSourceUrl: rawBg,
+    const composedDataUrl = await composeBrandedSlideJpegBase64({
+      theme: activeTheme,
+      showLogo,
+      aiVisualUrl: engine === "svg_local" ? null : rawBg,
       stampText: stampTextOnImage,
       headline: slide.headline,
       subtext: slide.subtext,
@@ -611,6 +779,12 @@ export function CarouselAndImageSimpleStudio({
       }
       return next;
     });
+    // Ensure newly created slide is explicitly selected for publishing
+    setExcludedUrls((prev) => {
+      const copy = { ...prev };
+      delete copy[finalUrl];
+      return copy;
+    });
     onPreviewSlideSelect?.(idx);
     return finalUrl;
   };
@@ -626,8 +800,8 @@ export function CarouselAndImageSimpleStudio({
       showToast(
         "success",
         reuseBg
-          ? `⚡ Texto actualizado al instante en la diapositiva #${idx + 1}.`
-          : `✨ Diapositiva #${idx + 1} creada y añadida al carrusel.`
+          ? `⚡ Texto y marca actualizados al instante en la diapositiva #${idx + 1}.`
+          : `✨ Diapositiva #${idx + 1} creada y marcada para publicar.`
       );
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Error creando la diapositiva");
@@ -652,7 +826,10 @@ export function CarouselAndImageSimpleStudio({
         }
       }
       if (okCount > 0) {
-        showToast("success", `🚀 ¡Listo! ${okCount} diapositivas creadas con su texto y diseño.`);
+        showToast(
+          "success",
+          `🚀 ¡Listo! ${okCount} diapositivas con tu marca y logo KG seleccionadas para publicar.`
+        );
       } else {
         showToast("error", "No se pudieron generar las diapositivas.");
       }
@@ -662,7 +839,6 @@ export function CarouselAndImageSimpleStudio({
     }
   };
 
-  // Upload ready-made photos from PC
   const handleUploadFromPc = async (files: FileList | null) => {
     if (!files || files.length === 0 || !backendOnline) return;
     setUploadingFiles(true);
@@ -675,10 +851,11 @@ export function CarouselAndImageSimpleStudio({
       }
       if (mode === "CAROUSEL") {
         setCarouselUrls((prev) => [...prev, ...urls]);
-        showToast("success", `✅ ${urls.length} foto(s) subida(s) al carrusel.`);
+        showToast("success", `✅ ${urls.length} foto(s) subida(s) y seleccionadas para publicar.`);
       } else if (urls[0]) {
         setMediaUrl(urls[0]);
-        showToast("success", "✅ Imagen subida y lista para publicar.");
+        setSingleImageSelected(true);
+        showToast("success", "✅ Imagen subida y marcada para publicar.");
       }
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Error al subir imagen");
@@ -687,7 +864,6 @@ export function CarouselAndImageSimpleStudio({
     }
   };
 
-  // --- SINGLE IMAGE HANDLERS ---
   const handlePrepareSingleIdea = async () => {
     if (!backendOnline) return;
     setPreparingSingle(true);
@@ -697,7 +873,7 @@ export function CarouselAndImageSimpleStudio({
         body: singleSubtext.trim() || postBody.trim() || postTitle.trim(),
         channel,
         visual_type: "IMAGE",
-        provider: engine,
+        provider: engine === "svg_local" ? "z_image" : engine,
         mode: "single",
         user_idea: singleObjective,
       });
@@ -712,7 +888,7 @@ export function CarouselAndImageSimpleStudio({
         setSingleObjective(first.objective);
       }
       setSinglePrompt(res.prompt);
-      showToast("success", "✅ Texto y descripción visual propuestos. Edita lo que quieras y pulsa Crear.");
+      showToast("success", "✅ Texto y propuesta visual listos. Edita lo que quieras y pulsa Crear.");
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Error preparando la propuesta");
     } finally {
@@ -748,14 +924,16 @@ export function CarouselAndImageSimpleStudio({
           prompt: p,
           author_name: authorName,
           width: 1024,
-          height: 1280,
+          height: 768,
         });
         bg = gen.image_url;
         setSingleRawBg(bg);
       }
 
-      const composed = await composeSlideJpegBase64({
-        bgSourceUrl: bg,
+      const composed = await composeBrandedSlideJpegBase64({
+        theme: activeTheme,
+        showLogo,
+        aiVisualUrl: engine === "svg_local" ? null : bg,
         stampText: stampTextOnImage && Boolean(singleHeadline.trim() || singleSubtext.trim()),
         headline: singleHeadline.trim() || postTitle.slice(0, 68),
         subtext: singleSubtext.trim(),
@@ -772,9 +950,12 @@ export function CarouselAndImageSimpleStudio({
         data_base64: composed,
       });
       setMediaUrl(up.url);
+      setSingleImageSelected(true);
       showToast(
         "success",
-        reuseBg ? "⚡ Texto actualizado sobre la imagen." : "✨ Imagen creada y lista en la vista previa."
+        reuseBg
+          ? "⚡ Texto y marca actualizados sobre la imagen."
+          : "✨ Imagen creada con tu marca KG y seleccionada para publicar."
       );
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Error creando la imagen");
@@ -784,8 +965,7 @@ export function CarouselAndImageSimpleStudio({
   };
 
   return (
-    <div className="rounded-2xl border border-cyan-500/30 bg-slate-950/80 p-4 space-y-4">
-      {/* Hidden PC upload input */}
+    <div className="rounded-2xl border border-cyan-500/30 bg-slate-950/85 p-4 space-y-4">
       <input
         ref={uploadInputRef}
         type="file"
@@ -798,25 +978,91 @@ export function CarouselAndImageSimpleStudio({
         }}
       />
 
-      {/* Top Friendly Bar: Choose Engine + Text-on-Image Switch + Upload Existing */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
-        <div className="space-y-1">
-          <span className="text-xs font-bold text-white block">
-            {mode === "CAROUSEL"
-              ? "🖼️ Creador Fácil de Carrusel (Paso a Paso)"
-              : "🖼️ Creador Fácil de Imagen para tu Post"}
-          </span>
-          <span className="text-[11px] text-slate-400 block">
-            Elige qué texto lleva cada imagen, su objetivo y el estilo del fondo.
-          </span>
+      {/* Brand Identity Kit Selector (per marca.md) */}
+      <div className="space-y-2.5 pb-3 border-b border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/brand/kigaldev-monogram-console.svg"
+              alt="Logo KG"
+              className="h-5 w-auto opacity-90"
+            />
+            <span className="text-xs font-bold text-white">
+              Estilo de Marca Oficial (@kikegallego_ / Kigaldev)
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200 cursor-pointer bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1">
+              <input
+                type="checkbox"
+                checked={showLogo}
+                onChange={(e) => setShowLogo(e.target.checked)}
+                className="accent-cyan-400"
+              />
+              <span>Incluir logo KG</span>
+            </label>
+
+            <button
+              type="button"
+              disabled={uploadingFiles}
+              onClick={() => uploadInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400 text-xs font-semibold text-slate-200 transition"
+            >
+              {uploadingFiles ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
+              ) : (
+                <Upload className="h-3.5 w-3.5 text-cyan-400" />
+              )}
+              <span>{mode === "CAROUSEL" ? "Subir mis fotos" : "Subir mi foto"}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* 3 Official Brand Theme Buttons */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {(Object.values(BRAND_THEMES) as BrandThemePalette[]).map((t) => {
+            const active = brandThemeId === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setBrandThemeId(t.id)}
+                className={`text-left rounded-xl border p-2.5 transition flex items-start gap-2.5 ${
+                  active
+                    ? "border-cyan-400 bg-cyan-500/10 ring-1 ring-cyan-400/40"
+                    : "border-slate-800 bg-slate-900/60 hover:border-slate-600"
+                }`}
+              >
+                <span
+                  className="h-7 w-7 rounded-md shrink-0 border border-white/20 flex items-center justify-center mt-0.5"
+                  style={{ backgroundColor: t.bg }}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: t.accent }}
+                  />
+                </span>
+                <div className="min-w-0">
+                  <span className="text-[11px] font-bold text-white block truncate">
+                    {t.label}
+                  </span>
+                  <span className="text-[10px] text-slate-400 block truncate">
+                    {t.subtitle}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Visual Engine Selector + Stamp Text Toggle */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
           <select
             value={engine}
             onChange={(e) => setEngine(e.target.value as VisualAiEngine)}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white focus:outline-none focus:border-cyan-400"
-            title="Con qué motor quieres crear los fondos"
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs font-medium text-white focus:outline-none focus:border-cyan-400"
           >
             {ENGINE_OPTIONS.map((opt) => (
               <option key={opt.id} value={opt.id}>
@@ -825,49 +1071,26 @@ export function CarouselAndImageSimpleStudio({
             ))}
           </select>
 
-          <button
-            type="button"
-            disabled={uploadingFiles}
-            onClick={() => uploadInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400 text-xs font-semibold text-slate-200 transition"
-          >
-            {uploadingFiles ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
-            ) : (
-              <Upload className="h-3.5 w-3.5 text-cyan-400" />
-            )}
-            <span>{mode === "CAROUSEL" ? "Subir mis fotos" : "Subir mi foto"}</span>
-          </button>
+          <label className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-950/15 px-3 py-1.5 cursor-pointer">
+            <span className="text-[11px] font-semibold text-emerald-100 flex items-center gap-1.5">
+              <Type className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              <span>Escribir título y texto en la imagen</span>
+            </span>
+            <input
+              type="checkbox"
+              checked={stampTextOnImage}
+              onChange={(e) => setStampTextOnImage(e.target.checked)}
+              className="h-4 w-4 accent-emerald-400"
+            />
+          </label>
         </div>
       </div>
-
-      {/* Simple Toggle: Stamp crisp Spanish text onto generated image */}
-      <label className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-emerald-950/15 px-3.5 py-2.5 cursor-pointer">
-        <div className="flex items-center gap-2.5">
-          <Type className="h-4 w-4 text-emerald-400 shrink-0" />
-          <div>
-            <span className="text-xs font-semibold text-white block">
-              Escribir el título y texto nítidos encima de cada imagen (Recomendado)
-            </span>
-            <span className="text-[11px] text-slate-400 block">
-              La IA dibuja el fondo artístico sin letras raras y nosotros estampamos tu texto en español perfecto.
-            </span>
-          </div>
-        </div>
-        <input
-          type="checkbox"
-          checked={stampTextOnImage}
-          onChange={(e) => setStampTextOnImage(e.target.checked)}
-          className="h-4 w-4 accent-emerald-400 rounded cursor-pointer shrink-0"
-        />
-      </label>
 
       {/* ===================================================================== */}
       {/* MODE A: CAROUSEL GUIDED BUILDER                                       */}
       {/* ===================================================================== */}
       {mode === "CAROUSEL" && (
         <div className="space-y-4">
-          {/* Action Step Buttons */}
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
@@ -882,9 +1105,9 @@ export function CarouselAndImageSimpleStudio({
               )}
               <span>
                 {planningSlides
-                  ? "Preparando textos e ideas..."
+                  ? "Preparando textos..."
                   : slidesPlan.length > 0
-                  ? "1️⃣ Volver a proponer diapositivas desde mi texto"
+                  ? "1️⃣ Volver a proponer diapositivas"
                   : "1️⃣ Proponer diapositivas desde mi texto"}
               </span>
             </button>
@@ -895,7 +1118,7 @@ export function CarouselAndImageSimpleStudio({
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 bg-slate-900 hover:border-slate-500 text-xs font-semibold text-slate-200 transition"
             >
               <Plus className="h-3.5 w-3.5 text-cyan-400" />
-              <span>Añadir diapositiva manual</span>
+              <span>Añadir slide</span>
             </button>
 
             {slidesPlan.length > 0 && (
@@ -912,39 +1135,38 @@ export function CarouselAndImageSimpleStudio({
                 )}
                 <span>
                   {generatingAll
-                    ? `Creando imagen ${generatingAll.current} de ${generatingAll.total}...`
-                    : `2️⃣ Crear las ${slidesPlan.length} imágenes del carrusel`}
+                    ? `Creando ${generatingAll.current} de ${generatingAll.total}...`
+                    : `2️⃣ Crear las ${slidesPlan.length} diapositivas con mi marca`}
                 </span>
               </button>
             )}
           </div>
 
-          {/* Empty Friendly Helper when no plan yet */}
           {slidesPlan.length === 0 && carouselUrls.length === 0 && (
             <div className="rounded-xl border border-dashed border-slate-700 bg-slate-900/40 p-5 text-center space-y-1.5">
               <p className="text-xs font-semibold text-slate-200">
                 Todavía no hay diapositivas en este carrusel
               </p>
               <p className="text-[11px] text-slate-400 max-w-md mx-auto">
-                Pulsa el botón azul <strong>«1️⃣ Proponer diapositivas desde mi texto»</strong> para ver y editar el objetivo, el título, el texto y el fondo de cada slide antes de crearlas.
+                Elige arriba tu estilo oficial (<strong>Criterio oscuro</strong> o <strong>Implementación papel claro</strong>) y pulsa <strong>«1️⃣ Proponer diapositivas desde mi texto»</strong>.
               </p>
             </div>
           )}
 
           {/* Slide-by-Slide Editable Cards */}
           {slidesPlan.length > 0 && (
-            <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+            <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
               {slidesPlan.map((slide, idx) => {
                 const isBusy = generatingSlideIdx === idx;
                 const promptVisible = Boolean(openPromptSlides[idx]);
                 const existingImg = slide.finalImageUrl || carouselUrls[idx];
+                const isIncluded = existingImg ? !excludedUrls[existingImg] : false;
 
                 return (
                   <div
                     key={idx}
                     className="rounded-xl border border-slate-800 bg-slate-900/75 p-3.5 space-y-3"
                   >
-                    {/* Card Header: Slide Number + Role Selector + Reorder/Delete */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-xs font-bold text-cyan-200">
@@ -961,6 +1183,20 @@ export function CarouselAndImageSimpleStudio({
                             </option>
                           ))}
                         </select>
+                        {existingImg && (
+                          <button
+                            type="button"
+                            onClick={() => toggleCarouselUrlSelected(existingImg)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                              isIncluded
+                                ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/50"
+                                : "bg-slate-800 text-slate-400 border-slate-700"
+                            }`}
+                          >
+                            {isIncluded ? <Check className="h-3 w-3" /> : null}
+                            <span>{isIncluded ? "Seleccionada para publicar" : "No incluir"}</span>
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1">
@@ -968,7 +1204,6 @@ export function CarouselAndImageSimpleStudio({
                           type="button"
                           disabled={idx === 0}
                           onClick={() => handleMovePlannedSlide(idx, -1)}
-                          title="Subir diapositiva"
                           className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white disabled:opacity-30"
                         >
                           <ArrowUp className="h-3.5 w-3.5" />
@@ -977,7 +1212,6 @@ export function CarouselAndImageSimpleStudio({
                           type="button"
                           disabled={idx === slidesPlan.length - 1}
                           onClick={() => handleMovePlannedSlide(idx, 1)}
-                          title="Bajar diapositiva"
                           className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white disabled:opacity-30"
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
@@ -985,7 +1219,6 @@ export function CarouselAndImageSimpleStudio({
                         <button
                           type="button"
                           onClick={() => handleRemovePlannedSlide(idx)}
-                          title="Eliminar esta diapositiva"
                           className="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-400"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -993,65 +1226,95 @@ export function CarouselAndImageSimpleStudio({
                       </div>
                     </div>
 
-                    {/* Two-column body: Left = Live 4:5 Card Preview, Right = Clear Editable Fields */}
                     <div className="grid grid-cols-1 sm:grid-cols-[148px_1fr] gap-3.5 items-start">
-                      {/* Left Live Visual Preview (shows real image if generated, else live dark mockup!) */}
+                      {/* Live Branded 4:5 Card Preview */}
                       <div
                         onClick={() => onPreviewSlideSelect?.(idx)}
-                        className="aspect-[4/5] w-full max-w-[148px] mx-auto rounded-lg border border-slate-700 overflow-hidden bg-gradient-to-b from-[#070B14] via-[#0F172A] to-[#050811] relative flex flex-col justify-between p-2.5 cursor-pointer select-none shadow-inner"
-                        title="Vista previa de cómo quedará esta diapositiva"
+                        style={{
+                          backgroundColor: activeTheme.bg,
+                          borderColor: activeTheme.border,
+                        }}
+                        className="aspect-[4/5] w-full max-w-[148px] mx-auto rounded-lg border overflow-hidden relative flex flex-col justify-between p-2.5 cursor-pointer select-none shadow-sm"
                       >
                         {existingImg ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={existingImg}
                             alt={`Diapositiva ${idx + 1}`}
-                            className="absolute inset-0 h-full w-full object-cover"
+                            className={`absolute inset-0 h-full w-full object-cover ${
+                              !isIncluded ? "opacity-35 grayscale" : ""
+                            }`}
                           />
                         ) : (
                           <>
-                            <div className="flex items-center justify-between text-[8px] text-slate-400 font-mono">
-                              <span className="truncate">{authorHandle}</span>
-                              <span className="px-1 py-0.2 rounded bg-cyan-500/20 text-cyan-300">
+                            <div className="flex items-center justify-between text-[8px] font-mono">
+                              <div className="flex items-center gap-1 min-w-0">
+                                {showLogo && (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={activeTheme.logoPath}
+                                    alt="KG"
+                                    className="h-2.5 w-auto shrink-0"
+                                  />
+                                )}
+                                <span
+                                  className="truncate"
+                                  style={{ color: activeTheme.textMuted }}
+                                >
+                                  {authorHandle}
+                                </span>
+                              </div>
+                              <span style={{ color: activeTheme.accent }}>
                                 {String(idx + 1).padStart(2, "0")}/{String(slidesPlan.length).padStart(2, "0")}
                               </span>
                             </div>
                             <div className="space-y-1 mt-auto">
-                              <div className="h-0.5 w-5 bg-cyan-400 rounded" />
-                              <p className="text-[10px] font-extrabold text-white leading-tight line-clamp-3">
+                              <div
+                                className="h-0.5 w-5"
+                                style={{ backgroundColor: activeTheme.accent }}
+                              />
+                              <p
+                                className="text-[10px] font-bold leading-tight line-clamp-3"
+                                style={{ color: activeTheme.text }}
+                              >
                                 {slide.headline || "Sin título"}
                               </p>
                               {slide.subtext && (
-                                <p className="text-[8px] text-slate-300 leading-snug line-clamp-3">
+                                <p
+                                  className="text-[8px] leading-snug line-clamp-3"
+                                  style={{ color: activeTheme.textMuted }}
+                                >
                                   {slide.subtext}
                                 </p>
                               )}
                             </div>
-                            <div className="pt-1 mt-1 border-t border-slate-800 flex justify-between text-[7px] text-cyan-300 font-semibold">
-                              <span className="text-slate-500">Boceto</span>
-                              <span>{idx < slidesPlan.length - 1 ? "Desliza →" : "CTA ★"}</span>
+                            <div
+                              className="pt-1 mt-1 border-t flex justify-between text-[7px] font-semibold"
+                              style={{ borderColor: activeTheme.border }}
+                            >
+                              <span style={{ color: activeTheme.textMuted }}>Boceto</span>
+                              <span style={{ color: activeTheme.accent }}>
+                                {idx < slidesPlan.length - 1 ? "Desliza →" : "CTA"}
+                              </span>
                             </div>
                           </>
                         )}
                       </div>
 
-                      {/* Right Editable Fields */}
+                      {/* Clear Editable Fields */}
                       <div className="space-y-2.5">
-                        {/* 1. Objective */}
                         <div>
                           <label className="block text-[11px] font-semibold text-amber-300 mb-0.5">
-                            🎯 ¿Para qué sirve esta diapositiva? (Objetivo)
+                            🎯 Objetivo de esta diapositiva
                           </label>
                           <input
                             type="text"
                             value={slide.objective}
                             onChange={(e) => updateSlideField(idx, "objective", e.target.value)}
-                            placeholder="Ej. Captar la atención con una pregunta directa"
                             className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-amber-400"
                           />
                         </div>
 
-                        {/* 2. Headline printed on slide */}
                         <div>
                           <label className="block text-[11px] font-semibold text-cyan-300 mb-0.5">
                             ✍️ Título grande que se verá en la imagen
@@ -1060,12 +1323,10 @@ export function CarouselAndImageSimpleStudio({
                             type="text"
                             value={slide.headline}
                             onChange={(e) => updateSlideField(idx, "headline", e.target.value)}
-                            placeholder="Escribe el titular corto y claro de esta diapositiva"
                             className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs font-bold text-white focus:outline-none focus:border-cyan-400"
                           />
                         </div>
 
-                        {/* 3. Subtext printed on slide */}
                         <div>
                           <label className="block text-[11px] font-semibold text-slate-300 mb-0.5">
                             💬 Frase corta de explicación debajo del título
@@ -1074,61 +1335,62 @@ export function CarouselAndImageSimpleStudio({
                             rows={2}
                             value={slide.subtext}
                             onChange={(e) => updateSlideField(idx, "subtext", e.target.value)}
-                            placeholder="Frase breve y fácil de leer (opcional)"
                             className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-400 resize-y"
                           />
                         </div>
 
-                        {/* 4. Editable Background AI Prompt (clean toggle so it's never overwhelming, yet 1-click editable!) */}
-                        <div className="pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenPromptSlides((prev) => ({
-                                ...prev,
-                                [idx]: !prev[idx],
-                              }))
-                            }
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-violet-200 transition"
-                          >
-                            {promptVisible ? (
-                              <ChevronUp className="h-3.5 w-3.5" />
-                            ) : (
-                              <ChevronDown className="h-3.5 w-3.5" />
-                            )}
-                            <span>
-                              🎨 {promptVisible ? "Ocultar instrucciones del fondo IA (Prompt)" : "Ver / Editar instrucciones del fondo IA (Prompt)"}
-                            </span>
-                          </button>
+                        {engine !== "svg_local" && (
+                          <div className="pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenPromptSlides((prev) => ({
+                                  ...prev,
+                                  [idx]: !prev[idx],
+                                }))
+                              }
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-violet-200 transition"
+                            >
+                              {promptVisible ? (
+                                <ChevronUp className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                🎨{" "}
+                                {promptVisible
+                                  ? "Ocultar prompt de la ilustración IA"
+                                  : "Ver / Editar prompt de la ilustración IA"}
+                              </span>
+                            </button>
 
-                          {promptVisible && (
-                            <div className="mt-1.5 rounded-lg border border-violet-500/30 bg-violet-950/15 p-2.5 space-y-2">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-[10px] text-violet-200">
-                                  Describe qué foto o ilustración de fondo quieres detrás del texto:
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => void handleRefreshSlidePromptWithAi(idx)}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-500/25 hover:bg-violet-500/40 text-[10px] font-semibold text-violet-100 transition"
-                                >
-                                  <Wand2 className="h-3 w-3" />
-                                  <span>Mejorar con IA</span>
-                                </button>
+                            {promptVisible && (
+                              <div className="mt-1.5 rounded-lg border border-violet-500/30 bg-violet-950/15 p-2.5 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] text-violet-200">
+                                    Prompt de la ilustración enmarcada:
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleRefreshSlidePromptWithAi(idx)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-500/25 hover:bg-violet-500/40 text-[10px] font-semibold text-violet-100 transition"
+                                  >
+                                    <Wand2 className="h-3 w-3" />
+                                    <span>Mejorar con IA</span>
+                                  </button>
+                                </div>
+                                <textarea
+                                  rows={2}
+                                  value={slide.prompt}
+                                  onChange={(e) => updateSlideField(idx, "prompt", e.target.value)}
+                                  className="w-full rounded-lg border border-violet-500/30 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-violet-400 resize-y"
+                                />
                               </div>
-                              <textarea
-                                rows={2}
-                                value={slide.prompt}
-                                onChange={(e) => updateSlideField(idx, "prompt", e.target.value)}
-                                placeholder="Describe la escena visual de fondo..."
-                                className="w-full rounded-lg border border-violet-500/30 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-violet-400 resize-y"
-                              />
-                            </div>
-                          )}
-                        </div>
+                            )}
+                          </div>
+                        )}
 
-                        {/* Slide Action Buttons */}
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           <button
                             type="button"
@@ -1143,21 +1405,20 @@ export function CarouselAndImageSimpleStudio({
                             )}
                             <span>
                               {existingImg
-                                ? `🔄 Regenerar fondo + texto (#${idx + 1})`
-                                : `✨ Crear imagen #${idx + 1}`}
+                                ? `🔄 Volver a crear #${idx + 1}`
+                                : `✨ Crear diapositiva #${idx + 1}`}
                             </span>
                           </button>
 
-                          {slide.rawBgUrl && stampTextOnImage && (
+                          {existingImg && (
                             <button
                               type="button"
                               disabled={isBusy || Boolean(generatingAll)}
                               onClick={() => void handleGenerateOneSlideClick(idx, true)}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-semibold text-xs transition"
-                              title="Actualiza al instante el título y texto sobre el mismo fondo sin esperar a la IA"
                             >
                               <Type className="h-3.5 w-3.5" />
-                              <span>⚡ Actualizar solo el texto</span>
+                              <span>⚡ Actualizar texto / marca</span>
                             </button>
                           )}
                         </div>
@@ -1169,62 +1430,88 @@ export function CarouselAndImageSimpleStudio({
             </div>
           )}
 
-          {/* Thumbnail strip of final slides already attached to this post */}
+          {/* Explicit Selection Strip of Carousel Images to Publish */}
           {carouselUrls.length > 0 && (
-            <div className="pt-2 border-t border-slate-800 space-y-2">
-              <span className="text-xs font-bold text-emerald-300 block">
-                ✅ Imágenes listas en tu carrusel ({carouselUrls.length})
-              </span>
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                {carouselUrls.map((url, idx) => (
-                  <div
-                    key={`${url}-${idx}`}
-                    onClick={() => onPreviewSlideSelect?.(idx)}
-                    className="rounded-lg border border-slate-700 bg-slate-950 overflow-hidden cursor-pointer group"
-                  >
-                    <div className="relative aspect-[4/5] bg-slate-900">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={url} alt={`Slide ${idx + 1}`} className="h-full w-full object-cover" />
-                      <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/85 text-[10px] font-mono font-bold text-cyan-300">
-                        #{idx + 1}
-                      </span>
+            <div className="pt-3 border-t border-slate-800 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-emerald-300">
+                  📸 Selecciona qué imágenes se publicarán ({selectedCarouselCount} de{" "}
+                  {carouselUrls.length} marcadas)
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Haz clic en el botón verde/gris de cada imagen para incluirla o excluirla.
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                {carouselUrls.map((url, idx) => {
+                  const isSelected = !excludedUrls[url];
+                  return (
+                    <div
+                      key={`${url}-${idx}`}
+                      className={`rounded-lg border overflow-hidden transition ${
+                        isSelected
+                          ? "border-emerald-400/70 bg-slate-950 ring-1 ring-emerald-400/30"
+                          : "border-slate-800 bg-slate-950/50 opacity-55"
+                      }`}
+                    >
+                      <div
+                        onClick={() => onPreviewSlideSelect?.(idx)}
+                        className="relative aspect-[4/5] bg-slate-900 cursor-pointer"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={url}
+                          alt={`Slide ${idx + 1}`}
+                          className={`h-full w-full object-cover ${
+                            !isSelected ? "grayscale" : ""
+                          }`}
+                        />
+                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/85 text-[10px] font-mono font-bold text-cyan-300">
+                          #{idx + 1}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleCarouselUrlSelected(url)}
+                        className={`w-full py-1 px-1.5 text-[10px] font-bold flex items-center justify-center gap-1 border-t transition ${
+                          isSelected
+                            ? "bg-emerald-500/20 text-emerald-200 border-emerald-500/30 hover:bg-emerald-500/30"
+                            : "bg-slate-900 text-slate-400 border-slate-800 hover:text-white"
+                        }`}
+                      >
+                        {isSelected ? <Check className="h-3 w-3" /> : null}
+                        <span>{isSelected ? "Publicar" : "No incluir"}</span>
+                      </button>
+                      <div className="flex items-center justify-between p-1 bg-slate-950 border-t border-slate-800">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMovePlannedSlide(idx, -1)}
+                          className="p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                        >
+                          <ArrowLeft className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCarouselUrls((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="p-0.5 text-rose-400 hover:text-rose-300"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === carouselUrls.length - 1}
+                          onClick={() => handleMovePlannedSlide(idx, 1)}
+                          className="p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
+                        >
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between p-1 bg-slate-950 border-t border-slate-800">
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleMovePlannedSlide(idx, -1);
-                        }}
-                        className="p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
-                      >
-                        <ArrowLeft className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setCarouselUrls((prev) => prev.filter((_, i) => i !== idx));
-                        }}
-                        className="p-0.5 text-rose-400 hover:text-rose-300"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === carouselUrls.length - 1}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleMovePlannedSlide(idx, 1);
-                        }}
-                        className="p-0.5 text-slate-400 hover:text-white disabled:opacity-30"
-                      >
-                        <ArrowRight className="h-3 w-3" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1236,7 +1523,7 @@ export function CarouselAndImageSimpleStudio({
       {/* ===================================================================== */}
       {mode === "IMAGE_INFOGRAPHIC" && (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               disabled={preparingSingle || !backendOnline}
@@ -1250,6 +1537,25 @@ export function CarouselAndImageSimpleStudio({
               )}
               <span>1️⃣ Rellenar idea y texto desde mi post</span>
             </button>
+
+            {mediaUrl.trim() && (
+              <button
+                type="button"
+                onClick={() => setSingleImageSelected((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition ${
+                  singleImageSelected
+                    ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/50"
+                    : "bg-slate-800 text-slate-400 border-slate-700"
+                }`}
+              >
+                {singleImageSelected ? <Check className="h-3.5 w-3.5" /> : null}
+                <span>
+                  {singleImageSelected
+                    ? "Imagen seleccionada para publicar"
+                    : "Imagen NO seleccionada"}
+                </span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1291,31 +1597,35 @@ export function CarouselAndImageSimpleStudio({
             />
           </div>
 
-          <div>
-            <button
-              type="button"
-              onClick={() => setSinglePromptOpen((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-violet-200"
-            >
-              {singlePromptOpen ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
+          {engine !== "svg_local" && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setSinglePromptOpen((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-violet-300 hover:text-violet-200"
+              >
+                {singlePromptOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  🎨{" "}
+                  {singlePromptOpen
+                    ? "Ocultar prompt de la ilustración IA"
+                    : "Ver / Editar prompt de la ilustración IA"}
+                </span>
+              </button>
+              {singlePromptOpen && (
+                <textarea
+                  rows={2}
+                  value={singlePrompt}
+                  onChange={(e) => setSinglePrompt(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-violet-500/30 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-violet-400"
+                />
               )}
-              <span>
-                🎨 {singlePromptOpen ? "Ocultar prompt del fondo IA" : "Ver / Editar prompt del fondo IA"}
-              </span>
-            </button>
-            {singlePromptOpen && (
-              <textarea
-                rows={2}
-                value={singlePrompt}
-                onChange={(e) => setSinglePrompt(e.target.value)}
-                placeholder="Describe qué escena o fondo quieres que genere la IA..."
-                className="mt-1.5 w-full rounded-lg border border-violet-500/30 bg-slate-950 px-2.5 py-1.5 text-[11px] text-slate-200 focus:outline-none focus:border-violet-400"
-              />
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
@@ -1329,10 +1639,10 @@ export function CarouselAndImageSimpleStudio({
               ) : (
                 <ImageIcon className="h-4 w-4" />
               )}
-              <span>{generatingSingle ? "Creando imagen..." : "2️⃣ Crear Imagen"}</span>
+              <span>{generatingSingle ? "Creando imagen..." : "2️⃣ Crear Imagen con mi Marca"}</span>
             </button>
 
-            {singleRawBg && stampTextOnImage && (
+            {mediaUrl.trim() && (
               <button
                 type="button"
                 disabled={generatingSingle}
@@ -1340,7 +1650,7 @@ export function CarouselAndImageSimpleStudio({
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-semibold text-xs transition"
               >
                 <Type className="h-3.5 w-3.5" />
-                <span>⚡ Actualizar solo el texto</span>
+                <span>⚡ Actualizar texto / marca</span>
               </button>
             )}
           </div>

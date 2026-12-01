@@ -3034,8 +3034,36 @@ async def execute_social_publish(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
 
-    posts = (await db.execute(select(SocialPost).where(SocialPost.project_id == project.id))).scalars().all()
-    post_by_channel = {p.channel: p for p in posts}
+    posts = (
+        await db.execute(
+            select(SocialPost)
+            .where(SocialPost.project_id == project.id)
+            .order_by(SocialPost.created_at.asc())
+        )
+    ).scalars().all()
+    # Prefer the post that actually has media attached (or the newest post) when a project
+    # has multiple rows for the same channel (e.g. an older READY_FOR_HITL draft + a composer post).
+    post_by_channel: dict[str, SocialPost] = {}
+    for p in posts:
+        existing = post_by_channel.get(p.channel)
+        if existing is None:
+            post_by_channel[p.channel] = p
+            continue
+        p_meta = p.metadata_payload or {}
+        e_meta = existing.metadata_payload or {}
+        p_has_media = bool(p_meta.get("media_urls") or p_meta.get("media_url") or p_meta.get("visual_asset_url"))
+        e_has_media = bool(e_meta.get("media_urls") or e_meta.get("media_url") or e_meta.get("visual_asset_url"))
+        if p_has_media and not e_has_media:
+            post_by_channel[p.channel] = p
+        elif p_has_media == e_has_media:
+            post_by_channel[p.channel] = p
+
+    if body.social_post_id is not None:
+        explicit_post = (
+            await db.execute(select(SocialPost).where(SocialPost.id == body.social_post_id))
+        ).scalar_one_or_none()
+        if explicit_post is not None and explicit_post.project_id == project.id:
+            post_by_channel[explicit_post.channel] = explicit_post
     missing = [ch.value for ch in body.channels if ch.value not in post_by_channel]
     if missing:
         raise HTTPException(status_code=404, detail=f"No prepared post found for {', '.join(missing)}.")

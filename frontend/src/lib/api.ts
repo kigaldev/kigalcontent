@@ -567,6 +567,7 @@ export const apiClient = {
   publishSocial: (payload: {
     project_id: string;
     channels: SocialChannel[];
+    social_post_id?: string;
     hitl_token?: string;
     actor: string;
   }) =>
@@ -576,6 +577,7 @@ export const apiClient = {
       publications: Array<{
         status?: string;
         mode?: string;
+        error?: string;
         message?: string;
         channel?: string;
         external_platform_id?: string;

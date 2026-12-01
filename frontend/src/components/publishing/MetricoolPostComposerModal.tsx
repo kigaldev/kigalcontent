@@ -284,6 +284,8 @@ export function MetricoolPostComposerModal({
   const [visualMode, setVisualMode] = useState<ComposerVisualMode>("NONE");
   const [mediaUrl, setMediaUrl] = useState("");
   const [carouselUrls, setCarouselUrls] = useState<string[]>([]);
+  const [excludedUrls, setExcludedUrls] = useState<Record<string, boolean>>({});
+  const [singleImageSelected, setSingleImageSelected] = useState(true);
   const [newSlideUrl, setNewSlideUrl] = useState("");
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [generatingAiImage, setGeneratingAiImage] = useState(false);
@@ -424,6 +426,8 @@ export function MetricoolPostComposerModal({
           : normalizeVisualMode(meta.visual_mode)
       );
       setCarouselUrls(existingCarousel);
+      setExcludedUrls({});
+      setSingleImageSelected(true);
       setPreviewSlideIdx(0);
       setNewSlideUrl("");
       setMediaUrl(
@@ -482,6 +486,8 @@ export function MetricoolPostComposerModal({
       setVisualMode("NONE");
       setMediaUrl("");
       setCarouselUrls([]);
+      setExcludedUrls({});
+      setSingleImageSelected(true);
       setNewSlideUrl("");
       setPreviewSlideIdx(0);
 
@@ -1087,11 +1093,33 @@ export function MetricoolPostComposerModal({
         return;
       }
 
+      const selectedCarouselUrls = carouselUrls.filter((u) => !excludedUrls[u]);
+      const selectedSingleUrl = singleImageSelected ? mediaUrl.trim() : "";
+      const isInstagramTarget = editingPost
+        ? editingPost.channel === "Instagram"
+        : selectedChannels.includes("Instagram");
+
+      const effectiveVisualMode: ComposerVisualMode =
+        visualMode === "CAROUSEL" && selectedCarouselUrls.length === 1
+          ? "IMAGE_INFOGRAPHIC"
+          : visualMode;
+
+      const cleanMediaUrl =
+        effectiveVisualMode === "CAROUSEL"
+          ? selectedCarouselUrls[0] || null
+          : effectiveVisualMode === "IMAGE_INFOGRAPHIC"
+          ? selectedSingleUrl || selectedCarouselUrls[0] || null
+          : mediaUrl.trim() || null;
+
+      if (publishMode === "PUBLISH_NOW" && isInstagramTarget && !cleanMediaUrl) {
+        showToast(
+          "error",
+          "⚠️ Selecciona o crea al menos 1 imagen marcada como «Publicar» antes de lanzar a Instagram."
+        );
+        return;
+      }
+
       if (editingPost) {
-        const cleanMediaUrl =
-          visualMode === "CAROUSEL"
-            ? carouselUrls[0] || mediaUrl.trim() || null
-            : mediaUrl.trim() || null;
         await apiClient.updateSocialPost(editingPost.id, {
           title: currentEditorValues.title.trim() || null,
           post_body: currentEditorValues.post_body,
@@ -1101,10 +1129,11 @@ export function MetricoolPostComposerModal({
           hashtags: parsedHashtags,
           metadata_payload: {
             ...(editingPost.metadata_payload ?? {}),
-            visual_mode: visualMode,
+            visual_mode: effectiveVisualMode,
             media_url: cleanMediaUrl,
             visual_asset_url: cleanMediaUrl || undefined,
-            media_urls: visualMode === "CAROUSEL" ? carouselUrls : [],
+            media_urls:
+              effectiveVisualMode === "CAROUSEL" ? selectedCarouselUrls : [],
           },
         });
 
@@ -1117,17 +1146,26 @@ export function MetricoolPostComposerModal({
         });
 
         if (publishMode === "PUBLISH_NOW" && editingPost.project_id) {
-          await apiClient.publishSocial({
+          const pubRes = await apiClient.publishSocial({
             project_id: editingPost.project_id,
             channels: [editingPost.channel],
+            social_post_id: editingPost.id,
             actor: "creator",
           });
+          const firstPub = pubRes.publications?.[0];
+          if (firstPub && firstPub.status !== "PUBLISHED") {
+            throw new Error(
+              firstPub.error ||
+                firstPub.message ||
+                `No se pudo publicar en ${editingPost.channel}.`
+            );
+          }
         }
 
         showToast(
           "success",
           publishMode === "PUBLISH_NOW"
-            ? `🚀 Publicación de ${editingPost.channel} enviada.`
+            ? `🚀 Publicación de ${editingPost.channel} publicada correctamente.`
             : `✅ Publicación de ${editingPost.channel} actualizada en el planificador.`
         );
       } else {
@@ -1161,11 +1199,8 @@ export function MetricoolPostComposerModal({
             ? masterFirstComment.trim() || null
             : null,
           hashtags: parsedHashtags,
-          media_url:
-            (visualMode === "CAROUSEL"
-              ? carouselUrls[0] || mediaUrl.trim()
-              : mediaUrl.trim()) || null,
-          visual_mode: visualMode,
+          media_url: cleanMediaUrl,
+          visual_mode: effectiveVisualMode,
           publish_mode: publishMode,
           scheduled_at: scheduledUtc,
           timezone,
@@ -1173,8 +1208,8 @@ export function MetricoolPostComposerModal({
         });
 
         if (
-          visualMode === "CAROUSEL" &&
-          carouselUrls.length > 0 &&
+          effectiveVisualMode === "CAROUSEL" &&
+          selectedCarouselUrls.length > 0 &&
           res.posts?.length
         ) {
           await Promise.allSettled(
@@ -1183,9 +1218,9 @@ export function MetricoolPostComposerModal({
                 metadata_payload: {
                   ...(p.metadata_payload ?? {}),
                   visual_mode: "CAROUSEL",
-                  media_url: carouselUrls[0],
-                  visual_asset_url: carouselUrls[0],
-                  media_urls: carouselUrls,
+                  media_url: selectedCarouselUrls[0],
+                  visual_asset_url: selectedCarouselUrls[0],
+                  media_urls: selectedCarouselUrls,
                 },
               })
             )
@@ -1255,7 +1290,7 @@ export function MetricoolPostComposerModal({
       {open && (
         <form
           onSubmit={handleSubmit}
-          className="flex max-h-[90dvh] flex-col overflow-hidden"
+          className="flex h-full flex-col overflow-hidden"
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-3 border-b border-[var(--kc-border)] bg-[var(--kc-surface)] px-5 py-3.5">
@@ -1293,10 +1328,10 @@ export function MetricoolPostComposerModal({
             </button>
           </div>
 
-          {/* Split-Screen Content */}
-          <div className="grid lg:grid-cols-12 flex-1 min-h-0 overflow-y-auto">
+          {/* Split-Screen Content (independent scroll on desktop, smooth stack on mobile) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
             {/* LEFT COLUMN: Editor */}
-            <div className="lg:col-span-7 p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-[var(--kc-border)]">
+            <div className="lg:col-span-7 lg:h-full lg:overflow-y-auto p-4 sm:p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-[var(--kc-border)]">
               {/* Channel Multi-Select Toggles */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1531,8 +1566,12 @@ export function MetricoolPostComposerModal({
                     backendOnline={backendOnline}
                     carouselUrls={carouselUrls}
                     setCarouselUrls={setCarouselUrls}
+                    excludedUrls={excludedUrls}
+                    setExcludedUrls={setExcludedUrls}
                     mediaUrl={mediaUrl}
                     setMediaUrl={setMediaUrl}
+                    singleImageSelected={singleImageSelected}
+                    setSingleImageSelected={setSingleImageSelected}
                     onPreviewSlideSelect={(idx) => setPreviewSlideIdx(idx)}
                     showToast={showToast}
                   />
@@ -1683,6 +1722,47 @@ export function MetricoolPostComposerModal({
                   </div>
                 )}
 
+                {/* Clear Visual Selection Summary Banner right before Submit */}
+                {(() => {
+                  const selCount =
+                    visualMode === "CAROUSEL"
+                      ? carouselUrls.filter((u) => !excludedUrls[u]).length
+                      : visualMode === "IMAGE_INFOGRAPHIC"
+                      ? singleImageSelected && mediaUrl.trim()
+                        ? 1
+                        : 0
+                      : mediaUrl.trim()
+                      ? 1
+                      : 0;
+                  const needsIgMedia = selectedChannels.includes("Instagram");
+                  if (selCount > 0) {
+                    return (
+                      <div className="rounded-lg border border-emerald-500/35 bg-emerald-950/20 px-3 py-2 text-xs text-emerald-200 flex items-center justify-between gap-2">
+                        <span className="font-semibold">
+                          📸 {selCount}{" "}
+                          {selCount === 1
+                            ? "imagen seleccionada lista"
+                            : "imágenes seleccionadas listas"}{" "}
+                          para publicar
+                        </span>
+                        <span className="text-[11px] text-emerald-300/80 font-mono">
+                          {visualMode === "CAROUSEL" && selCount >= 2
+                            ? "Carrusel"
+                            : "Imagen"}
+                        </span>
+                      </div>
+                    );
+                  }
+                  if (needsIgMedia) {
+                    return (
+                      <div className="rounded-lg border border-amber-500/40 bg-amber-950/25 px-3 py-2 text-xs text-amber-200">
+                        ⚠️ <strong>Sin imágenes seleccionadas:</strong> Instagram exige al menos 1 imagen marcada como «Publicar» en el Paso 3 antes de lanzar.
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
+
                 <div className="flex items-center justify-end gap-2 pt-1">
                   <AstryxButton
                     variant="ghost"
@@ -1702,7 +1782,7 @@ export function MetricoolPostComposerModal({
             </div>
 
             {/* RIGHT COLUMN: Live Social Feed Preview */}
-            <div className="lg:col-span-5 bg-[#04060c] p-5 flex flex-col justify-between gap-4">
+            <div className="lg:col-span-5 lg:h-full lg:overflow-y-auto bg-[#04060c] p-4 sm:p-5 flex flex-col justify-between gap-4">
               <div className="space-y-3">
                 {/* Preview Channel + Viewport Switcher */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--kc-border)] pb-3">
