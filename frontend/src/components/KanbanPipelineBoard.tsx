@@ -522,9 +522,12 @@ export function KanbanPipelineBoard({
     }
   };
 
+  const [advancingId, setAdvancingId] = useState<string | null>(null);
+
   const handleAdvanceState = async (proj: ContentProject) => {
     const nextState = NEXT_STATE_MAP[proj.current_state];
-    if (!nextState) return;
+    if (!nextState || advancingId === proj.id) return;
+    setAdvancingId(proj.id);
 
     try {
       if (backendOnline) {
@@ -533,7 +536,7 @@ export function KanbanPipelineBoard({
           agent_or_user: "Creador",
         });
         await onRefresh();
-        showToast("success", `El video avanzó a: ${HUMAN_STATE_LABELS[nextState] ?? nextState}`);
+        showToast("success", `Avanzado a: ${HUMAN_STATE_LABELS[nextState] ?? nextState}`);
       } else {
         setProjects(
           projects.map((p) =>
@@ -542,7 +545,10 @@ export function KanbanPipelineBoard({
         );
       }
     } catch (err) {
+      await onRefresh();
       showToast("error", err instanceof Error ? err.message : "Error al cambiar de fase");
+    } finally {
+      setAdvancingId(null);
     }
   };
 
@@ -1434,14 +1440,15 @@ export function KanbanPipelineBoard({
                           {next && (
                             <button
                               type="button"
+                              disabled={advancingId === proj.id}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void handleAdvanceState(proj);
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-cyan-400 hover:text-slate-950 text-[11px] font-medium text-slate-200 border border-white/10 transition"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-cyan-400 hover:text-slate-950 disabled:opacity-40 text-[11px] font-medium text-slate-200 border border-white/10 transition"
                             >
                               <ArrowRight className="w-3 h-3" />
-                              Avanzar
+                              {advancingId === proj.id ? "..." : "Avanzar"}
                             </button>
                           )}
                         </div>

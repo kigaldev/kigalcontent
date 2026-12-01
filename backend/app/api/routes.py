@@ -1804,6 +1804,8 @@ async def transition_project_state(
         raise HTTPException(status_code=404, detail="Project not found.")
 
     current = FSMState(project.current_state)
+    if current == body.target_state:
+        return ProjectSummaryResponse.model_validate(project)
     allowed_next = VALID_FSM_TRANSITIONS.get(current, [])
     if body.target_state not in allowed_next:
         raise HTTPException(
@@ -5680,6 +5682,9 @@ async def reschedule_publishing_post(
         if body.publish_status not in allowed_statuses:
             raise HTTPException(status_code=400, detail=f"Estado inválido: {body.publish_status}")
         post.publish_status = body.publish_status
+        if body.publish_status == "PUBLISHED":
+            post.publish_error = None
+            post.published_at = post.published_at or datetime.now(timezone.utc)
 
     if post.publish_status == "SCHEDULED" and post.auto_publish:
         if post.scheduled_at is None:

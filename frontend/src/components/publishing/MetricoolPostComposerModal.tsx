@@ -1137,15 +1137,9 @@ export function MetricoolPostComposerModal({
           },
         });
 
-        await apiClient.rescheduleSocialPost(editingPost.id, {
-          scheduled_at: scheduledUtc,
-          timezone,
-          auto_publish: effectiveAutoPublish,
-          publish_status:
-            publishMode === "PUBLISH_NOW" ? "SCHEDULED" : publishMode,
-        });
-
         if (publishMode === "PUBLISH_NOW" && editingPost.project_id) {
+          // Do NOT mark as SCHEDULED with auto_publish=true before manual publish,
+          // otherwise the 60s background scheduler can race and publish a duplicate!
           const pubRes = await apiClient.publishSocial({
             project_id: editingPost.project_id,
             channels: [editingPost.channel],
@@ -1160,6 +1154,13 @@ export function MetricoolPostComposerModal({
                 `No se pudo publicar en ${editingPost.channel}.`
             );
           }
+        } else {
+          await apiClient.rescheduleSocialPost(editingPost.id, {
+            scheduled_at: scheduledUtc,
+            timezone,
+            auto_publish: effectiveAutoPublish,
+            publish_status: publishMode === "PUBLISH_NOW" ? "DRAFT" : publishMode,
+          });
         }
 
         showToast(
