@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_default_workspace, record_audit
+from app.api.deps import create_filtered_social_drafts, get_default_workspace, record_audit
 from app.api.serializers import (
     build_script_response,
     serialize_project_summary,
@@ -35,7 +35,6 @@ from app.schemas.contracts import (
     HITLTokenIssueResponse,
     ProjectCreateRequest,
     ProjectSummaryResponse,
-    SocialChannel,
 )
 from app.services.domain_engines import (
     TRANSITION_SECURITY_TIERS,
@@ -45,7 +44,6 @@ from app.services.domain_engines import (
     compute_deterministic_embedding,
     generate_parametric_script,
 )
-from app.services.social_connectors import SocialCopyCraftEngine, validate_preflight
 
 router = APIRouter()
 
@@ -148,32 +146,14 @@ async def create_project(
             )
         )
 
-        copy_engine = SocialCopyCraftEngine()
-        for post_dict in copy_engine.generate_all_channels(
+        create_filtered_social_drafts(
+            db,
+            project_id=project.id,
             headline=body.working_title,
-            core_value=f"Implementación paso a paso de {body.working_title}",
-            debate_question="¿Qué métrica pesa más en tu canal hoy?",
-            thesis_points=["Aplica sistemas medibles", "Elimina pausas muertas >400ms"],
-            chapters=[{"time": "00:00", "title": "Gancho"}, {"time": "00:25", "title": "Marco"}],
             goal=body.conversion_goal,
+            target_platforms=body.target_platforms,
             context_notes=body.context_notes,
-        ):
-            ch = SocialChannel(post_dict["channel"])
-            pf = validate_preflight(ch, post_dict)
-            db.add(
-                SocialPost(
-                    project_id=project.id,
-                    channel=post_dict["channel"],
-                    title=post_dict.get("title"),
-                    post_body=post_dict["post_body"],
-                    first_comment=post_dict.get("first_comment"),
-                    hashtags=post_dict.get("hashtags", []),
-                    metadata_payload=post_dict.get("metadata_payload", {}),
-                    preflight_warnings=pf.warnings + pf.blocking_errors,
-                    preflight_passed=pf.passed,
-                    publish_status="READY_FOR_HITL",
-                )
-            )
+        )
 
     await record_audit(
         db=db,

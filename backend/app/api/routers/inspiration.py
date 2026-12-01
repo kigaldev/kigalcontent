@@ -14,12 +14,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_default_workspace
+from app.api.deps import create_filtered_social_drafts, get_default_workspace
 from app.api.serializers import serialize_project_summary
 from app.core.crypto import decrypt_secret
 from app.core.url_safety import sanitize_upstream_error, validate_safe_http_url
 from app.db.session import get_db
-from app.models.entities import ContentProject, InspirationReference, SocialCredential
+from app.models.entities import ContentProject, InspirationReference, Script, SocialCredential
 from app.schemas.contracts import (
     ContentFormat,
     ConversionGoal,
@@ -29,6 +29,7 @@ from app.schemas.contracts import (
     InspirationUpdateRequest,
     ProjectSummaryResponse,
 )
+from app.services.domain_engines import compute_block_metrics, generate_parametric_script
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -286,22 +287,31 @@ async def create_project_from_inspiration(
         notes_lines.append(f"📋 Fórmula: {bd['replicable_formula']}")
 
     code = f"KC-{uuid.uuid4().hex[:5].upper()}"
+    target_platforms = ["Instagram", "LinkedIn"] if is_carousel else ["Instagram", "TikTok", "YouTube"]
+    working_title = f"Inspirado en: {row.title[:85]}"
+    context_notes = "\n".join(notes_lines)
+    blocks, ab_variants, cta_text = generate_parametric_script(
+        topic=working_title,
+        preset=DurationPreset.STANDARD_SHORT,
+        goal=ConversionGoal.EMAIL_LEAD_CAPTURE,
+    )
     proj = ContentProject(
         workspace_id=ws.id,
         asset_code=code,
-        working_title=f"Inspirado en: {row.title[:85]}",
-        current_state=FSMState.CAPTURED.value,
+        working_title=working_title,
+        current_state=FSMState.SCRIPTED_PACKAGED.value,
         target_duration=DurationPreset.STANDARD_SHORT.value,
         conversion_goal=ConversionGoal.EMAIL_LEAD_CAPTURE.value,
         ice_score=8.5,
         source_origin="inspiration_bank",
-        context_notes="\n".join(notes_lines),
-        target_platforms=["Instagram", "LinkedIn"] if is_carousel else ["Instagram", "TikTok", "YouTube"],
+        context_notes=context_notes,
+        target_platforms=target_platforms,
         content_format=ContentFormat.TEXT_ONLY.value if is_carousel else ContentFormat.VIDEO_ONLY.value,
+        ab_variants=[v.model_dump(mode="json") for v in ab_variants],
         state_history=[
             {
                 "from": "INIT",
-                "to": FSMState.CAPTURED.value,
+                "to": FSMState.SCRIPTED_PACKAGED.value,
                 "agent": "InspirationBank",
                 "tier": 1,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -309,6 +319,32 @@ async def create_project_from_inspiration(
         ],
     )
     db.add(proj)
+    await db.flush()
+
+    computed_blocks, wc, est_sec, _ = compute_block_metrics(blocks, 140, DurationPreset.STANDARD_SHORT)
+    db.add(
+        Script(
+            project_id=proj.id,
+            script_version=1,
+            duration_preset=DurationPreset.STANDARD_SHORT.value,
+            conversion_goal=ConversionGoal.EMAIL_LEAD_CAPTURE.value,
+            wpm_rate=140,
+            two_column_blocks=[b.model_dump(mode="json") for b in computed_blocks],
+            hook_variants=[],
+            selected_hook_index=0,
+            cta_text=cta_text,
+            word_count=wc,
+            estimated_duration_sec=est_sec,
+        )
+    )
+    create_filtered_social_drafts(
+        db,
+        project_id=proj.id,
+        headline=working_title,
+        goal=ConversionGoal.EMAIL_LEAD_CAPTURE,
+        target_platforms=target_platforms,
+        context_notes=context_notes,
+    )
     await db.commit()
     await db.refresh(proj)
     return serialize_project_summary(proj)

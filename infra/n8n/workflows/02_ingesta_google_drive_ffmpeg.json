@@ -35,7 +35,7 @@
         "url": "https://autonomous-content-engine-backend-production.up.railway.app/api/v1/media/google-drive/import",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"project_id\": \"{{ $('Webhook Nueva Grabación').item.json.body.project_id }}\",\n  \"file_url_or_id\": \"{{ $json.files[0].file_id }}\",\n  \"auto_process\": true\n}",
+        "jsonBody": "={\n  \"project_id\": \"{{ $('Webhook Nueva Grabación').item.json.body.project_id }}\",\n  \"file_url_or_id\": \"{{ $json.files[0].file_id }}\"\n}",
         "options": {}
       },
       "id": "http-import-process",

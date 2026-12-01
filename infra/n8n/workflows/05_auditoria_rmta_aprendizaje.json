@@ -18,7 +18,31 @@
       "name": "Todos los Lunes 09:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [220, 300]
+      "position": [180, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://autonomous-content-engine-backend-production.up.railway.app/api/v1/analytics/overview",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "http-analytics-overview",
+      "name": "Leer Métricas Reales",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json || {};\nconst posts = Array.isArray(data.published_posts) ? data.published_posts : [];\nconst withMetrics = posts.filter((p) => (p.view_count || 0) > 0);\nif (withMetrics.length === 0) return [];\nconst avgViews = Math.max(1, Math.round(withMetrics.reduce((s, p) => s + (p.view_count || 0), 0) / withMetrics.length));\nconst latest = withMetrics[0];\nreturn [{\n  json: {\n    project_id: latest.project_id,\n    social_post_id: latest.post_id,\n    window_type: '7d',\n    views: latest.view_count || 0,\n    baseline_views: avgViews,\n    hold_rate_3s: latest.hold_rate_3s ?? 30,\n    completion_rate: latest.completion_rate ?? 45,\n    sends_per_reach: 1.5,\n    dwell_time_seconds: 25,\n    watch_time_share: 50,\n    persist_rule: true\n  }\n}];\n"
+      },
+      "id": "code-prepare-rmta",
+      "name": "Preparar Última Publicación con Métricas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
     },
     {
       "parameters": {
@@ -26,18 +50,40 @@
         "url": "https://autonomous-content-engine-backend-production.up.railway.app/api/v1/analytics/diagnose-rmta",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "{\n  \"window_type\": \"7d\",\n  \"views\": 4500,\n  \"baseline_views\": 2000,\n  \"hold_rate_3s\": 41.5,\n  \"completion_rate\": 58.0,\n  \"sends_per_reach\": 2.4,\n  \"dwell_time_seconds\": 34.0,\n  \"watch_time_share\": 62.0,\n  \"persist_rule\": true\n}",
+        "jsonBody": "={{ JSON.stringify($json) }}",
         "options": {}
       },
       "id": "http-rmta",
       "name": "Diagnóstico 4 Capas RMT-A",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [480, 300]
+      "position": [940, 300]
     }
   ],
   "connections": {
     "Todos los Lunes 09:00": {
+      "main": [
+        [
+          {
+            "node": "Leer Métricas Reales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer Métricas Reales": {
+      "main": [
+        [
+          {
+            "node": "Preparar Última Publicación con Métricas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Última Publicación con Métricas": {
       "main": [
         [
           {

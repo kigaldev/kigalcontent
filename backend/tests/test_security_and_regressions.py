@@ -242,3 +242,35 @@ class TestP0RegressionsAndSSRFGuards:
                 assert probe_b.status_code == 200
                 assert captured_headers
                 assert "Authorization" not in captured_headers[0]
+
+    def test_filtered_social_drafts_and_text_only_direct_publish_transition(self) -> None:
+        with TestClient(app) as client:
+            cr = client.post(
+                "/api/v1/projects",
+                json={
+                    "working_title": "Solo LinkedIn Sin Borradores Basura",
+                    "target_platforms": ["LinkedIn"],
+                    "content_format": "TEXT_ONLY",
+                    "impact": 9.0,
+                    "confidence": 8.5,
+                    "ease": 8.5,
+                    "auto_generate_script": True,
+                },
+            )
+            assert cr.status_code == 201
+            pid = cr.json()["id"]
+
+            detail = client.get(f"/api/v1/projects/{pid}")
+            assert detail.status_code == 200
+            channels = [p["channel"] for p in detail.json()["social_posts"]]
+            assert channels == ["LinkedIn"]
+
+            # TEXT_ONLY skips video production columns cleanly
+            tr = client.post(
+                f"/api/v1/projects/{pid}/transition",
+                json={"target_state": "HITL_PENDING_PUBLISH", "agent_or_user": "Creador"},
+            )
+            assert tr.status_code == 200
+            assert tr.json()["current_state"] == "HITL_PENDING_PUBLISH"
+
+            client.delete(f"/api/v1/projects/{pid}")

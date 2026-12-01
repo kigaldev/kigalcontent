@@ -537,7 +537,11 @@ export function KanbanPipelineBoard({
   const [advancingId, setAdvancingId] = useState<string | null>(null);
 
   const handleAdvanceState = async (proj: ContentProject) => {
-    const nextState = NEXT_STATE_MAP[proj.current_state];
+    const nextState =
+      proj.content_format === "TEXT_ONLY" &&
+      proj.current_state === "SCRIPTED_PACKAGED"
+        ? "HITL_PENDING_PUBLISH"
+        : NEXT_STATE_MAP[proj.current_state];
     if (!nextState || advancingId === proj.id) return;
     setAdvancingId(proj.id);
 
@@ -1391,24 +1395,6 @@ export function KanbanPipelineBoard({
                             <Sparkles className="w-3 h-3" />
                             <span>{stageAction.label}</span>
                           </button>
-
-                          {proj.current_state !== "AUDITED_CLOSED_LOOP" && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedProjectId(proj.id);
-                                navigateToTool("publishing-hitl", {
-                                  publishingSubTab: "planner",
-                                });
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-[10px] font-semibold text-emerald-200 border border-emerald-400/30 transition"
-                              title="Editar textos, imágenes y programación de esta publicación"
-                            >
-                              <Pencil className="w-2.5 h-2.5" />
-                              <span>Editar</span>
-                            </button>
-                          )}
                         </div>
 
                         <div className="flex items-center gap-1.5">

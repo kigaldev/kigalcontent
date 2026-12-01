@@ -43,9 +43,8 @@ const TOOL_LABELS: Record<ActiveStudioTab, string> = {
 
 const PUBLISHING_SUBTAB_LABELS: Record<PublishingSubTab, string> = {
   planner: "Planificador Editorial",
-  "copy-native": "Copy por Red y Huella",
   "kigalchat-dm": "KigalChat Auto-DM",
-  "hitl-audit": "Publicación Directa",
+  "hitl-audit": "Historial y Auditoría",
 };
 
 export function StudioTopBar({

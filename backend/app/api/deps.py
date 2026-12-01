@@ -108,3 +108,51 @@ async def upsert_social_credential(
         if account_name is not None:
             row.account_name = account_name.strip() or row.account_name
     return row
+
+
+def create_filtered_social_drafts(
+    db: AsyncSession,
+    *,
+    project_id: uuid.UUID,
+    headline: str,
+    goal: ConversionGoal,
+    target_platforms: list[str] | None,
+    context_notes: str | None = None,
+) -> None:
+    """Create initial SocialPost drafts only for the project's selected target platforms."""
+    from app.models.entities import SocialPost
+    from app.schemas.contracts import SocialChannel
+    from app.services.social_connectors import SocialCopyCraftEngine, validate_preflight
+
+    copy_engine = SocialCopyCraftEngine()
+    all_drafts = copy_engine.generate_all_channels(
+        headline=headline,
+        core_value=f"Implementación paso a paso de {headline}",
+        debate_question="¿Qué métrica pesa más en tu canal hoy?",
+        thesis_points=["Aplica sistemas medibles", "Elimina pausas muertas >400ms"],
+        chapters=[{"time": "00:00", "title": "Gancho"}, {"time": "00:25", "title": "Marco"}],
+        goal=goal,
+        context_notes=context_notes,
+    )
+    selected = {p.strip().lower() for p in (target_platforms or []) if p and p.strip()}
+    filtered = [d for d in all_drafts if d["channel"].lower() in selected] if selected else all_drafts
+    if not filtered:
+        filtered = all_drafts
+
+    for post_dict in filtered:
+        ch = SocialChannel(post_dict["channel"])
+        pf = validate_preflight(ch, post_dict)
+        db.add(
+            SocialPost(
+                project_id=project_id,
+                channel=post_dict["channel"],
+                title=post_dict.get("title"),
+                post_body=post_dict["post_body"],
+                first_comment=post_dict.get("first_comment"),
+                hashtags=post_dict.get("hashtags", []),
+                metadata_payload=post_dict.get("metadata_payload", {}),
+                preflight_warnings=pf.warnings + pf.blocking_errors,
+                preflight_passed=pf.passed,
+                publish_status="READY_FOR_HITL",
+            )
+        )

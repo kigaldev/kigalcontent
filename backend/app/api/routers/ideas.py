@@ -9,11 +9,16 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_creator_profile_row_or_default, get_default_workspace, record_audit
+from app.api.deps import (
+    create_filtered_social_drafts,
+    get_creator_profile_row_or_default,
+    get_default_workspace,
+    record_audit,
+)
 from app.api.serializers import parse_hook_candidates
 from app.api.ws import broadcaster
 from app.db.session import get_db
-from app.models.entities import ContentProject, HookVaultEntry, Idea, Script
+from app.models.entities import ContentProject, HookVaultEntry, Idea, Script, SocialPost
 from app.schemas.contracts import (
     ContentFormat,
     FSMState,
@@ -26,6 +31,7 @@ from app.schemas.contracts import (
     IdeaChatRefineResponse,
     RadarMatutinoIngestRequest,
     RadarMatutinoIngestResponse,
+    SocialChannel,
     TAMClassification,
 )
 from app.services.domain_engines import (
@@ -35,6 +41,7 @@ from app.services.domain_engines import (
     generate_parametric_script,
 )
 from app.services.skill_llm_router import get_llm_router
+from app.services.social_connectors import SocialCopyCraftEngine, validate_preflight
 
 router = APIRouter()
 
@@ -327,6 +334,14 @@ async def ingest_radar_matutino_idea(
                 word_count=wc,
                 estimated_duration_sec=est_sec,
             )
+        )
+        create_filtered_social_drafts(
+            db,
+            project_id=project.id,
+            headline=body.concept_title,
+            goal=body.conversion_goal,
+            target_platforms=body.target_platforms,
+            context_notes=body.context_notes,
         )
 
     await record_audit(
