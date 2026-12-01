@@ -28,6 +28,7 @@ from app.services.llm.content_tasks import (
     generate_structured_script_task,
 )
 from app.services.llm.linkedin_polisher import polish_linkedin_post_task, to_unicode_bold
+from app.services.llm.social_optimizer import optimize_platform_copy_task
 from app.services.llm.skill_loader import (
     AGENT_DEFINITIONS,
     DEFAULT_VISUAL_NEGATIVE_PROMPT,
@@ -460,6 +461,9 @@ class HybridLLMRouter:
 
     async def polish_linkedin_post(self, **kwargs: Any) -> dict[str, Any]:
         return await polish_linkedin_post_task(self, **kwargs)
+
+    async def optimize_platform_copy(self, **kwargs: Any) -> dict[str, Any]:
+        return await optimize_platform_copy_task(self, **kwargs)
 
     @staticmethod
     def _detect_explicit_slide_count(title: str, user_idea: str | None = None) -> int | None:

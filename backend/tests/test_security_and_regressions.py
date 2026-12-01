@@ -274,3 +274,44 @@ class TestP0RegressionsAndSSRFGuards:
             assert tr.json()["current_state"] == "HITL_PENDING_PUBLISH"
 
             client.delete(f"/api/v1/projects/{pid}")
+
+    def test_optimize_social_copy_across_platforms_deterministic_fallback(self) -> None:
+        base_payload = {
+            "title": "Cómo automatizar la creación de contenido con IA local en MiniPC",
+            "body": "Paso 1: define tu guion maestro.",
+            "context_notes": "Enfoque técnico práctico para pymes.",
+            "blocks": [
+                {
+                    "section_label": "Gancho",
+                    "audio_voiceover": "Si grabas sin guion maestro, pierdes 4 horas cada semana.",
+                    "on_screen_text": "SISTEMA LOCAL",
+                },
+                {
+                    "section_label": "Prueba",
+                    "audio_voiceover": "Con un flujo local reduces un 60% el tiempo de edición.",
+                    "on_screen_text": "-60% TIEMPO",
+                },
+            ],
+            "keyword": "CHECK",
+            "preferred_engine": "auto",
+        }
+        with TestClient(app) as client:
+            for channel in ("YouTube", "Instagram", "TikTok", "X"):
+                resp = client.post(
+                    "/api/v1/social/optimize-copy",
+                    json={**base_payload, "channel": channel},
+                )
+                assert resp.status_code == 200, f"{channel} failed: {resp.text}"
+                data = resp.json()
+                assert data["channel"] == channel
+                assert data["post_body"].strip()
+                # Ensure no giant multi-sentence niche hashtag blob is emitted
+                for tag in data.get("hashtags", []):
+                    assert len(tag) <= 32
+                if channel == "X":
+                    assert data["title"]
+                    assert len(data["title"]) <= 280
+                    tweets = [t.strip() for t in data["post_body"].split("---") if t.strip()]
+                    assert len(tweets) >= 2
+                    for tw in tweets:
+                        assert len(tw) <= 280

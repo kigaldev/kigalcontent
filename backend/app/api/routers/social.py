@@ -248,6 +248,57 @@ async def polish_linkedin_draft_endpoint(
     )
 
 
+@router.post("/social/optimize-copy")
+async def optimize_social_copy_endpoint(
+    payload: dict[str, Any],
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Optimize native copy/SEO/hooks for YouTube, Instagram, TikTok, LinkedIn, or X using active LLM + Skills."""
+    channel = str(payload.get("channel") or "Instagram").strip()
+    title = str(payload.get("title") or "").strip()
+    current_body = str(payload.get("body") or "").strip()
+    context_notes = str(payload.get("context_notes") or "").strip()
+    keyword = str(payload.get("keyword") or "INFO").strip()
+    blocks = payload.get("blocks") if isinstance(payload.get("blocks"), list) else []
+    project_id = payload.get("project_id")
+
+    if project_id and (not context_notes or not title):
+        try:
+            proj = (
+                await db.execute(select(ContentProject).where(ContentProject.id == uuid.UUID(str(project_id))))
+            ).scalar_one_or_none()
+            if proj:
+                if not title:
+                    title = proj.working_title
+                if not context_notes and proj.context_notes:
+                    context_notes = proj.context_notes
+        except ValueError:
+            pass
+
+    if not (title or current_body or context_notes or blocks):
+        raise HTTPException(status_code=400, detail="Envía un título, guión o contexto para optimizar con IA.")
+
+    gem_key, _, _, _ = await resolve_effective_social_credential(db, "gemini_nano_banana")
+    oai_key, _, _, _ = await resolve_effective_social_credential(db, "openai_gpt_images")
+    anth_key, _, _, _ = await resolve_effective_social_credential(db, "anthropic_claude")
+    preferred_engine = str(payload.get("preferred_engine") or "auto").strip().lower()
+    prof_row, prof_dict = await get_creator_profile_row_or_default(db)
+
+    return await get_llm_router().optimize_platform_copy(
+        channel=channel,
+        title=title,
+        blocks=blocks,
+        context_notes=context_notes,
+        current_body=current_body,
+        keyword=keyword,
+        creator_profile=prof_dict if prof_row is not None else None,
+        gemini_api_key=gem_key,
+        openai_api_key=oai_key,
+        anthropic_api_key=anth_key,
+        preferred_engine=preferred_engine,
+    )
+
+
 @router.post("/social/prepare-visual-prompt")
 async def prepare_social_visual_prompt_endpoint(
     body: PrepareVisualPromptRequest,

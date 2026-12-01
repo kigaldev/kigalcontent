@@ -382,15 +382,17 @@ function extractSeoKeywords(
   for (const src of rawSources) {
     const cleaned = src
       .toLowerCase()
+      .replace(/https?:\/\/\S+/gi, " ")
       .replace(/[^\p{L}\p{N}\s-]/gu, " ")
       .trim();
     if (!cleaned) continue;
-    if (cleaned.length >= 5 && cleaned.length <= 34 && !seen.has(cleaned)) {
+    const words = cleaned.split(/\s+/).filter(Boolean);
+    if (words.length >= 1 && words.length <= 2 && cleaned.length >= 4 && cleaned.length <= 24 && !seen.has(cleaned)) {
       seen.add(cleaned);
       results.push(cleaned);
     }
-    for (const token of cleaned.split(/\s+/)) {
-      if (token.length >= 4 && !stopWords.has(token) && !seen.has(token)) {
+    for (const token of words) {
+      if (token.length >= 4 && token.length <= 22 && !stopWords.has(token) && !seen.has(token)) {
         seen.add(token);
         results.push(token);
       }
@@ -472,6 +474,8 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
 
   // UI state
   const [saving, setSaving] = useState(false);
+  const [savingChannel, setSavingChannel] = useState<string | null>(null);
+  const [optimizingChannel, setOptimizingChannel] = useState<string | null>(null);
   const [showContextDrawer, setShowContextDrawer] = useState(false);
   const [showTeleprompter, setShowTeleprompter] = useState(false);
   const [showExporter, setShowExporter] = useState(false);
@@ -587,7 +591,13 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
       setTiktokSearchHook(
         clampText(`${title}: ${workingBlocks[0]?.audio_voiceover ?? ""}`, 95)
       );
-      setTiktokCaption(`${clampText(hookStr, 90)} #aprendeentiktok #creadordecontenido #${creatorProfile?.niche?.toLowerCase().replace(/\s+/g, "") || "techtok"}`);
+      const tiktokTags = keywords
+        .map((k) => `#${k.replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ]/g, "")}`)
+        .filter((t) => t.length > 2 && t.length <= 24)
+        .slice(0, 3);
+      setTiktokCaption(
+        `${clampText(hookStr, 95)} ${tiktokTags.length > 0 ? tiktokTags.join(" ") : "#aprendeentiktok #creadordecontenido #pymes"}`
+      );
 
       // LinkedIn
       const li = buildLinkedInDraft({
@@ -634,6 +644,27 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
       selectedDetail?.script?.hook_variants?.[selectedDetail?.script?.selected_hook_index ?? 0]
         ?.hook_text ?? selectedDetail?.project?.working_title
     );
+
+    const savedYt = selectedDetail?.social_posts?.find((p) => p.channel === "YouTube");
+    if (savedYt) {
+      if (savedYt.title?.trim()) setYtSeoTitle(savedYt.title.trim());
+      if (savedYt.post_body?.trim()) setYtDescription(savedYt.post_body.trim());
+      const ytKw = savedYt.metadata_payload?.seo_keywords;
+      if (Array.isArray(ytKw) && ytKw.length > 0) {
+        setSeoKeywords(ytKw.map((k) => String(k)));
+      }
+    }
+
+    const savedIg = selectedDetail?.social_posts?.find((p) => p.channel === "Instagram");
+    if (savedIg && savedIg.post_body?.trim()) {
+      setIgReelCaption(savedIg.post_body.trim());
+    }
+
+    const savedTt = selectedDetail?.social_posts?.find((p) => p.channel === "TikTok");
+    if (savedTt) {
+      if (savedTt.title?.trim()) setTiktokSearchHook(savedTt.title.trim());
+      if (savedTt.post_body?.trim()) setTiktokCaption(savedTt.post_body.trim());
+    }
 
     const savedLi = selectedDetail?.social_posts?.find((p) => p.channel === "LinkedIn");
     if (savedLi) {
@@ -880,6 +911,146 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
     }
   };
 
+  const handleSavePlatformPost = async (channel: "YouTube" | "Instagram" | "TikTok") => {
+    if (!selectedDetail?.project) return;
+    setSavingChannel(channel);
+
+    const payloadByChannel = {
+      YouTube: {
+        title: ytSeoTitle.trim() || selectedDetail.project.working_title,
+        post_body: ytDescription.trim(),
+        first_comment: "",
+        metadata_payload: { seo_keywords: seoKeywords },
+      },
+      Instagram: {
+        title: (igReelCaption.split("\n")[0] ?? selectedDetail.project.working_title).trim(),
+        post_body: igReelCaption.trim(),
+        first_comment: "",
+        metadata_payload: { trigger_keyword: leadMagnetKeyword },
+      },
+      TikTok: {
+        title: tiktokSearchHook.trim() || selectedDetail.project.working_title,
+        post_body: tiktokCaption.trim(),
+        first_comment: "",
+        metadata_payload: { seo_keywords: seoKeywords },
+      },
+    }[channel];
+
+    try {
+      if (backendOnline) {
+        let existing = selectedDetail.social_posts?.find((p) => p.channel === channel);
+        let updatedPost = existing;
+        if (existing) {
+          updatedPost = await apiClient.updateSocialPost(existing.id, payloadByChannel);
+        } else {
+          const createdPosts = await apiClient.generateSocialCopy({
+            project_id: selectedDetail.project.id,
+            headline: payloadByChannel.title,
+            core_value: payloadByChannel.post_body || selectedDetail.project.working_title,
+            debate_question: "¿Qué opinas al respecto?",
+            conversion_goal: goal,
+          });
+          const created = createdPosts.find((p) => p.channel === channel);
+          if (created) {
+            updatedPost = await apiClient.updateSocialPost(created.id, payloadByChannel);
+          }
+        }
+        if (updatedPost) {
+          const nextPosts = selectedDetail.social_posts?.some((p) => p.id === updatedPost!.id)
+            ? selectedDetail.social_posts.map((p) => (p.id === updatedPost!.id ? updatedPost! : p))
+            : [...(selectedDetail.social_posts ?? []), updatedPost];
+          setSelectedDetail({ ...selectedDetail, social_posts: nextPosts });
+        }
+        await onRefresh();
+        showToast("success", `✅ Cambios de ${channel} guardados en el proyecto.`);
+      } else {
+        showToast("info", `Backend sin conexión: borrador de ${channel} guardado en esta sesión.`);
+      }
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : `Error al guardar el borrador de ${channel}`
+      );
+    } finally {
+      setSavingChannel(null);
+    }
+  };
+
+  const handleOptimizePlatform = async (channel: "YouTube" | "Instagram" | "TikTok" | "X") => {
+    if (!selectedDetail?.project) return;
+    setOptimizingChannel(channel);
+    try {
+      const currentTitle =
+        channel === "YouTube"
+          ? ytSeoTitle
+          : channel === "TikTok"
+            ? tiktokSearchHook
+            : activeHook?.hook_text || selectedDetail.project.working_title;
+      const currentBody =
+        channel === "YouTube"
+          ? ytDescription
+          : channel === "Instagram"
+            ? igReelCaption
+            : channel === "TikTok"
+              ? tiktokCaption
+              : xThreadTweets.join("\n\n");
+
+      const res = await apiClient.optimizeSocialCopy({
+        channel,
+        project_id: selectedDetail.project.id,
+        title: currentTitle || selectedDetail.project.working_title,
+        body: currentBody,
+        context_notes: selectedDetail.project.context_notes ?? "",
+        keyword: leadMagnetKeyword,
+        blocks: blocks.map((b) => ({
+          section_label: b.section_label,
+          audio_voiceover: b.audio_voiceover,
+          on_screen_text: b.on_screen_text,
+        })),
+        preferred_engine: "auto",
+      });
+
+      const cleanTags = (res.hashtags ?? []).map((t) => t.replace(/^#/, ""));
+      if (channel === "YouTube") {
+        if (res.title) setYtSeoTitle(res.title);
+        if (res.post_body) setYtDescription(res.post_body);
+        if (cleanTags.length) setSeoKeywords(cleanTags);
+      } else if (channel === "Instagram") {
+        if (res.post_body) {
+          const tagsLine = res.hashtags?.length ? `\n\n${res.hashtags.join(" ")}` : "";
+          setIgReelCaption(`${res.post_body}${tagsLine}`.trim());
+        }
+      } else if (channel === "TikTok") {
+        if (res.title) setTiktokSearchHook(res.title);
+        if (res.post_body) {
+          const tagsLine = res.hashtags?.length ? ` ${res.hashtags.join(" ")}` : "";
+          setTiktokCaption(`${res.post_body}${tagsLine}`.trim());
+        }
+        if (cleanTags.length) setSeoKeywords(cleanTags);
+      } else if (channel === "X") {
+        if (res.title) setXSingleTweet(res.title);
+        if (res.post_body) {
+          const tweets = res.post_body
+            .split(/\n\s*---\s*\n/)
+            .map((t) => t.trim())
+            .filter(Boolean);
+          if (tweets.length > 0) setXThreadTweets(tweets);
+        }
+      }
+      showToast(
+        "success",
+        `✨ Copy de ${channel} optimizado (${res.engine}). Recuerda guardar los cambios.`
+      );
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : `No se pudo optimizar ${channel} con IA`
+      );
+    } finally {
+      setOptimizingChannel(null);
+    }
+  };
+
   const handleSaveScript = async () => {
     if (!selectedDetail?.script) return;
     setSaving(true);
@@ -1075,38 +1246,37 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
   return (
     <div className="space-y-4">
       {/* Studio Header + Dynamic Navigation Bar */}
-      <div className="bg-[#07090e] border border-slate-800/90 rounded-xl overflow-hidden shadow-xl shadow-black/40">
-        <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80">
-          <div className="space-y-1">
+      <div className="bg-slate-900/80 border border-slate-700/75 rounded-2xl overflow-hidden shadow-xl shadow-black/40">
+        <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 border-b border-slate-700/70">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-cyan-400 text-xs font-bold text-slate-950">
                 2
               </span>
-              <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono text-xs font-bold">
+              <span className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-mono text-xs font-bold">
                 {selectedDetail.project.asset_code}
               </span>
               <h2 className="text-base font-bold text-white tracking-tight">
                 Estudio de Guiones Multiplataforma
               </h2>
-              {/* Quick platform badges */}
-              <div className="flex flex-wrap items-center gap-1.5 ml-2">
+              <div className="flex flex-wrap items-center gap-1.5 ml-1">
                 {targetPlatforms.map((plat) => (
                   <span
                     key={plat}
-                    className="px-2 py-0.5 rounded-full bg-[#020306] border border-slate-700 text-[10px] font-mono font-semibold text-cyan-300"
+                    className="px-2 py-0.5 rounded-full bg-slate-950/80 border border-slate-700 text-[10px] font-mono font-semibold text-cyan-300"
                   >
                     {plat}
                   </span>
                 ))}
               </div>
             </div>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-300">
               Proyecto:{" "}
-              <strong className="text-slate-200">
+              <strong className="text-white">
                 {selectedDetail.project.working_title}
               </strong>{" "}
               <span className="text-slate-500">·</span>{" "}
-              <span className="font-mono text-slate-300">{spec.shortLabel}</span>{" "}
+              <span className="font-mono text-slate-200">{spec.shortLabel}</span>{" "}
               <span className="text-slate-500">·</span>{" "}
               <span className="text-emerald-300 font-mono">
                 Trigger DM: {leadMagnetKeyword}
@@ -1117,29 +1287,13 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowTeleprompter(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 text-xs font-bold transition shadow-sm"
-              title="Abrir modo grabación a pantalla completa para móvil, tablet o monitor"
-            >
-              <Tv className="w-3.5 h-3.5" />
-              Modo Teleprompter
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowExporter(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 bg-slate-950 hover:border-cyan-400 text-xs font-semibold text-slate-200 transition"
-              title="Exportar en PDF imprimible, Notion/Markdown o TXT/SRT"
-            >
-              <Download className="w-3.5 h-3.5 text-cyan-400" />
-              Exportar (3 Formatos)
-            </button>
-
-            <button
-              type="button"
               onClick={() => setShowContextDrawer((v) => !v)}
               aria-expanded={showContextDrawer}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 bg-slate-950 hover:border-violet-400 text-xs font-medium text-slate-200 transition"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition ${
+                showContextDrawer
+                  ? "border-violet-400 bg-violet-500/15 text-violet-200"
+                  : "border-slate-700 bg-slate-950/80 hover:border-violet-400 text-slate-200"
+              }`}
               title="Ajustar tono, nicho y audiencia del creador"
             >
               <UserCheck className="w-3.5 h-3.5 text-violet-400" />
@@ -1150,7 +1304,7 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
               type="button"
               onClick={handleSaveScript}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition disabled:opacity-60 shadow-sm"
             >
               <Save className="w-3.5 h-3.5" />
               {saving ? "Guardando..." : "Guardar Guión"}
@@ -1158,11 +1312,28 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
           </div>
         </div>
 
+        {/* Guided 3-step micro-orientation bar */}
+        <div className="px-4 sm:px-5 py-2 bg-slate-950/60 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={activeSubTab === "master" ? "text-cyan-300 font-semibold" : "text-slate-400"}>
+              1. Ajusta Guión Maestro y Gancho
+            </span>
+            <span className="text-slate-600">→</span>
+            <span className={activeSubTab !== "master" && activeSubTab !== "config" ? "text-cyan-300 font-semibold" : "text-slate-400"}>
+              2. Optimiza y Guarda cada Red Social
+            </span>
+            <span className="text-slate-600">→</span>
+            <span className="text-slate-400">
+              3. Pasa a Estudio 9:16 o Publicación
+            </span>
+          </div>
+        </div>
+
         {/* Dynamic Subtabs Navigation (Visores Especializados) */}
         <div
           role="tablist"
           aria-label="Visores por Red Social y Guión Maestro"
-          className="bg-[#020306] px-2 sm:px-4 border-b border-slate-800/80 gap-1 overflow-x-auto flex"
+          className="bg-[#050811] px-2 sm:px-4 border-b border-slate-800/80 gap-1 overflow-x-auto flex"
         >
           {subTabSpecs.map((tab, idx) => {
             const isSelected = activeSubTab === tab.id;
@@ -1181,8 +1352,8 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
                 onKeyDown={(e) => handleSubTabKeyDown(e, idx)}
                 className={`inline-flex items-center gap-2 px-3.5 py-3 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors border-b-2 focus-visible:outline-2 focus-visible:outline-cyan-400 ${
                   isSelected
-                    ? "text-cyan-300 border-cyan-400 bg-cyan-950/20"
-                    : "text-slate-400 border-transparent hover:text-slate-200 hover:border-slate-800"
+                    ? "text-cyan-300 border-cyan-400 bg-slate-900/90"
+                    : "text-slate-400 border-transparent hover:text-slate-200 hover:border-slate-700"
                 }`}
               >
                 <span>{tab.label}</span>
@@ -1201,14 +1372,14 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
       {showContextDrawer && creatorProfile && (
         <form
           onSubmit={handleSaveContextEngine}
-          className="bg-[#07090e] border border-violet-500/40 rounded-xl p-4 space-y-3"
+          className="bg-slate-900/85 border border-violet-500/45 rounded-2xl p-4 space-y-3 shadow-lg shadow-black/30"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-violet-200 flex items-center gap-2">
               <Sliders className="w-4 h-4" />
               Context Engine del Creador (Nicho, ICP y Trigger)
             </h3>
-            <span className="text-xs font-mono text-slate-400">
+            <span className="text-xs font-mono text-slate-300">
               Keyword activa:{" "}
               <strong className="text-emerald-300">{leadMagnetKeyword}</strong>
             </span>
@@ -1220,7 +1391,7 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
                 type="text"
                 value={nicheEdit}
                 onChange={(e) => setNicheEdit(e.target.value)}
-                className="mt-1 w-full rounded-lg bg-[#020306] border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400"
+                className="mt-1 w-full rounded-lg bg-[#050811] border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400"
               />
             </label>
             <label className="text-xs text-slate-300">
@@ -1229,7 +1400,7 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
                 type="text"
                 value={icpEdit}
                 onChange={(e) => setIcpEdit(e.target.value)}
-                className="mt-1 w-full rounded-lg bg-[#020306] border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400"
+                className="mt-1 w-full rounded-lg bg-[#050811] border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400"
               />
             </label>
           </div>
@@ -1306,9 +1477,13 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
               seoKeywords={seoKeywords}
               leadMagnetKeyword={leadMagnetKeyword}
               deliveryUrl={activeLeadMagnetDeliveryUrl}
+              saving={savingChannel === "YouTube"}
+              optimizing={optimizingChannel === "YouTube"}
               onUpdateTitle={setYtSeoTitle}
               onUpdateDescription={setYtDescription}
               onOpenTeleprompter={() => setShowTeleprompter(true)}
+              onOptimizeWithAI={() => void handleOptimizePlatform("YouTube")}
+              onSave={() => void handleSavePlatformPost("YouTube")}
               onCopy={handleCopy}
               copiedKey={copiedKey}
               onSyncFromMaster={() => {
@@ -1340,8 +1515,12 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
               reelCaption={igReelCaption}
               manychatKeyword={leadMagnetKeyword}
               hashtags={seoKeywords}
+              saving={savingChannel === "Instagram"}
+              optimizing={optimizingChannel === "Instagram"}
               onUpdateCaption={setIgReelCaption}
               onOpenTeleprompter={() => setShowTeleprompter(true)}
+              onOptimizeWithAI={() => void handleOptimizePlatform("Instagram")}
+              onSave={() => void handleSavePlatformPost("Instagram")}
               onCopy={handleCopy}
               copiedKey={copiedKey}
               onSyncFromMaster={() => {
@@ -1373,9 +1552,13 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
               tiktokCaption={tiktokCaption}
               searchHook={tiktokSearchHook}
               hashtags={seoKeywords}
+              saving={savingChannel === "TikTok"}
+              optimizing={optimizingChannel === "TikTok"}
               onUpdateCaption={setTiktokCaption}
               onUpdateSearchHook={setTiktokSearchHook}
               onOpenTeleprompter={() => setShowTeleprompter(true)}
+              onOptimizeWithAI={() => void handleOptimizePlatform("TikTok")}
+              onSave={() => void handleSavePlatformPost("TikTok")}
               onCopy={handleCopy}
               copiedKey={copiedKey}
               onSyncFromMaster={() => {
@@ -1450,6 +1633,8 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
               singleTweet={xSingleTweet}
               threadTweets={xThreadTweets}
               leadMagnetKeyword={leadMagnetKeyword}
+              optimizing={optimizingChannel === "X"}
+              onOptimizeWithAI={() => void handleOptimizePlatform("X")}
               onUpdateSingleTweet={setXSingleTweet}
               onUpdateThreadTweet={(index, val) => {
                 setXThreadTweets((prev) => {

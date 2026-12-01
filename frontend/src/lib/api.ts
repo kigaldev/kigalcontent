@@ -479,6 +479,28 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 
+  optimizeSocialCopy: (payload: {
+    channel: "YouTube" | "Instagram" | "TikTok" | "LinkedIn" | "X";
+    title: string;
+    body?: string;
+    context_notes?: string;
+    keyword?: string;
+    blocks?: Array<Record<string, unknown>>;
+    project_id?: string | null;
+    preferred_engine?: "auto" | "ollama" | "anthropic" | "gemini" | "openai";
+  }) =>
+    requestJson<{
+      channel: string;
+      title: string;
+      post_body: string;
+      hashtags: string[];
+      engine: string;
+      used_ai_llm: boolean;
+    }>("/social/optimize-copy", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   getLLMConfig: () =>
     requestJson<{
       active_provider: string;

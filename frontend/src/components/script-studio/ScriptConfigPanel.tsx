@@ -111,8 +111,8 @@ export function ScriptConfigPanel({
   return (
     <div className="space-y-5">
       {/* Platform Multi-Selector */}
-      <div className="bg-[#07090e] border border-slate-800/90 rounded-xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+      <div className="bg-slate-900/80 border border-slate-700/75 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/70 pb-3">
           <div>
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Layers className="w-4 h-4 text-cyan-400" />
@@ -139,7 +139,7 @@ export function ScriptConfigPanel({
                 className={`rounded-xl border p-3 text-left transition ${
                   active
                     ? `${plat.accent} shadow-sm`
-                    : "border-slate-800 bg-[#020306] text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                    : "border-slate-700/70 bg-[#050811] text-slate-400 hover:border-slate-700 hover:text-slate-200"
                 }`}
               >
                 <div className="flex items-center justify-between">
@@ -160,8 +160,8 @@ export function ScriptConfigPanel({
       </div>
 
       {/* Duration & Conversion Goal */}
-      <div className="bg-[#07090e] border border-slate-800/90 rounded-xl p-4 sm:p-5 space-y-4">
-        <div className="border-b border-slate-800 pb-3">
+      <div className="bg-slate-900/80 border border-slate-700/75 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="border-b border-slate-700/70 pb-3">
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
             <Clock className="w-4 h-4 text-cyan-400" />
             2. Duración del Video &amp; Objetivo de Conversión
@@ -185,7 +185,7 @@ export function ScriptConfigPanel({
                     className={`rounded-lg border p-2.5 text-left text-xs transition ${
                       active
                         ? "border-cyan-400 bg-cyan-950/30 text-white font-bold"
-                        : "border-slate-800 bg-[#020306] text-slate-400 hover:border-slate-700"
+                        : "border-slate-700/70 bg-[#050811] text-slate-400 hover:border-slate-700"
                     }`}
                   >
                     <div className="font-semibold">{DURATION_PRESET_META[key].label}</div>
@@ -207,7 +207,7 @@ export function ScriptConfigPanel({
               <select
                 value={goal}
                 onChange={(e) => onSetGoal(e.target.value as ConversionGoal)}
-                className="w-full rounded-lg bg-[#020306] border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                className="w-full rounded-lg bg-[#050811] border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
               >
                 {(Object.keys(CONVERSION_GOAL_META) as ConversionGoal[]).map((g) => (
                   <option key={g} value={g} className="bg-[#0b0e16] text-slate-100">
@@ -232,7 +232,7 @@ export function ScriptConfigPanel({
                   value={leadMagnetKeyword}
                   onChange={(e) => onSetLeadMagnetKeyword(e.target.value.toUpperCase())}
                   placeholder="Ej: BLUEPRINT, SISTEMA, REGALO..."
-                  className="w-full rounded-lg bg-[#020306] border border-slate-700 pl-3 pr-20 py-2 text-xs font-mono font-bold uppercase text-emerald-300 focus:outline-none focus:border-emerald-400"
+                  className="w-full rounded-lg bg-[#050811] border border-slate-700 pl-3 pr-20 py-2 text-xs font-mono font-bold uppercase text-emerald-300 focus:outline-none focus:border-emerald-400"
                 />
                 <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-500">
                   DM TRIGGER
@@ -243,7 +243,7 @@ export function ScriptConfigPanel({
         </div>
 
         {/* WPM Slider */}
-        <div className="pt-2 border-t border-slate-800/80">
+        <div className="pt-2 border-t border-slate-700/70/80">
           <div className="flex items-center justify-between text-xs mb-1">
             <span className="font-bold text-slate-300 flex items-center gap-1.5">
               <Gauge className="w-3.5 h-3.5 text-cyan-400" />
@@ -269,8 +269,8 @@ export function ScriptConfigPanel({
       </div>
 
       {/* Quality Controls */}
-      <div className="bg-[#07090e] border border-slate-800/90 rounded-xl p-4 sm:p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div className="bg-slate-900/80 border border-slate-700/75 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-700/70 pb-3">
           <div>
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
@@ -293,7 +293,7 @@ export function ScriptConfigPanel({
         </div>
 
         <div className="grid md:grid-cols-3 gap-3">
-          <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-[#020306] p-3.5 cursor-pointer hover:border-slate-700 transition">
+          <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-700/70 bg-[#050811] p-3.5 cursor-pointer hover:border-slate-700 transition">
             <div className="space-y-1">
               <div className="text-xs font-bold text-white flex items-center gap-1.5">
                 <span>Filtro Anti-Slop IA</span>
@@ -321,7 +321,7 @@ export function ScriptConfigPanel({
             />
           </label>
 
-          <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-[#020306] p-3.5 cursor-pointer hover:border-slate-700 transition">
+          <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-700/70 bg-[#050811] p-3.5 cursor-pointer hover:border-slate-700 transition">
             <div className="space-y-1">
               <div className="text-xs font-bold text-white flex items-center gap-1.5">
                 <span>Gancho Contraintuitivo</span>
@@ -341,7 +341,7 @@ export function ScriptConfigPanel({
             />
           </label>
 
-          <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-800 bg-[#020306] p-3.5 cursor-pointer hover:border-slate-700 transition">
+          <label className="flex items-start justify-between gap-3 rounded-xl border border-slate-700/70 bg-[#050811] p-3.5 cursor-pointer hover:border-slate-700 transition">
             <div className="space-y-1">
               <div className="text-xs font-bold text-white flex items-center gap-1.5">
                 <span>Datos Verificables</span>

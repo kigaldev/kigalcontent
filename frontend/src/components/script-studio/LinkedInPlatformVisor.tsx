@@ -413,7 +413,7 @@ export function LinkedInPlatformVisor({
   return (
     <div className="space-y-5">
       {/* Header Bar */}
-      <div className="bg-[#07090e] border border-slate-800/90 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-slate-900/80 border border-slate-700/75 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-400 font-bold">
@@ -523,8 +523,8 @@ export function LinkedInPlatformVisor({
       <div className="grid lg:grid-cols-12 gap-5">
         {/* Left: Structured Post Editor (6 cols) */}
         <div className="lg:col-span-6 space-y-4">
-          <div className="bg-[#07090e] border border-slate-800/90 rounded-xl p-4 sm:p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div className="bg-slate-900/80 border border-slate-700/75 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-700/70 pb-3">
               <div>
                 <h4 className="text-sm font-bold text-white flex items-center gap-2">
                   <Briefcase className="w-4 h-4 text-sky-400" />
@@ -577,7 +577,7 @@ export function LinkedInPlatformVisor({
                 value={linkedInHook}
                 onChange={(e) => onUpdateHook(e.target.value)}
                 placeholder="La mayoría mide volumen; los equipos rentables miden retención..."
-                className="w-full rounded-lg bg-[#020306] border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400"
+                className="w-full rounded-lg bg-[#050811] border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400"
               />
             </div>
 
@@ -617,12 +617,12 @@ export function LinkedInPlatformVisor({
                 value={linkedInBody}
                 onChange={(e) => onUpdateBody(e.target.value)}
                 placeholder="Cuerpo de la publicación en viñetas y lecciones..."
-                className="w-full rounded-lg bg-[#020306] border border-slate-700 px-3 py-2 text-xs text-slate-100 leading-relaxed font-sans focus:outline-none focus:border-sky-400"
+                className="w-full rounded-lg bg-[#050811] border border-slate-700 px-3 py-2 text-xs text-slate-100 leading-relaxed font-sans focus:outline-none focus:border-sky-400"
               />
             </div>
 
             {/* First Comment Strategy Box */}
-            <div className="rounded-lg border border-slate-800 bg-[#020306] p-3 space-y-2">
+            <div className="rounded-lg border border-slate-700/70 bg-[#050811] p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-sky-300 flex items-center gap-1.5">
                   <Link2 className="w-3.5 h-3.5" />
@@ -650,9 +650,9 @@ export function LinkedInPlatformVisor({
 
         {/* Right: Visual Companion Selector (Carrusel PDF / Imagen o Infografía / Sin Imagen) */}
         <div className="lg:col-span-6 space-y-4">
-          <div className="bg-[#07090e] border border-slate-800/90 rounded-xl p-4 sm:p-5 space-y-4">
+          <div className="bg-slate-900/80 border border-slate-700/75 rounded-2xl p-4 sm:p-5 space-y-4">
             {/* Visual Mode Selector Tabs */}
-            <div className="space-y-2 border-b border-slate-800 pb-3">
+            <div className="space-y-2 border-b border-slate-700/70 pb-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-bold text-white flex items-center gap-2">
                   <Layers className="w-4 h-4 text-sky-400" />
@@ -666,7 +666,7 @@ export function LinkedInPlatformVisor({
                   className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-semibold transition ${
                     visualMode === "CAROUSEL_PDF"
                       ? "bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm"
-                      : "bg-[#020306] border-slate-800 text-slate-400 hover:text-slate-200"
+                      : "bg-[#050811] border-slate-700/70 text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   <FileText className="w-3.5 h-3.5" />
@@ -678,7 +678,7 @@ export function LinkedInPlatformVisor({
                   className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-semibold transition ${
                     visualMode === "IMAGE_INFOGRAPHIC"
                       ? "bg-violet-500/20 border-violet-400 text-violet-200 shadow-sm"
-                      : "bg-[#020306] border-slate-800 text-slate-400 hover:text-slate-200"
+                      : "bg-[#050811] border-slate-700/70 text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   <ImageIcon className="w-3.5 h-3.5" />
@@ -690,7 +690,7 @@ export function LinkedInPlatformVisor({
                   className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-semibold transition ${
                     visualMode === "NONE"
                       ? "bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-sm"
-                      : "bg-[#020306] border-slate-800 text-slate-400 hover:text-slate-200"
+                      : "bg-[#050811] border-slate-700/70 text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   <MessageSquareOff className="w-3.5 h-3.5" />
@@ -731,7 +731,7 @@ export function LinkedInPlatformVisor({
                       className={`rounded-lg p-2 text-center border transition ${
                         activeSlide === idx
                           ? "border-sky-400 bg-sky-500/20 text-sky-200"
-                          : "border-slate-800 bg-[#020306] text-slate-400 hover:border-slate-700"
+                          : "border-slate-700/70 bg-[#050811] text-slate-400 hover:border-slate-700"
                       }`}
                     >
                       <span className="text-[10px] font-mono block font-bold">
@@ -763,7 +763,7 @@ export function LinkedInPlatformVisor({
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between border-t border-slate-800 pt-3 text-[10px] text-slate-500 font-mono">
+                    <div className="flex items-center justify-between border-t border-slate-700/70 pt-3 text-[10px] text-slate-500 font-mono">
                       <span>{authorName} · KigalContent</span>
                       <span>Desliza para ver más →</span>
                     </div>
@@ -776,7 +776,7 @@ export function LinkedInPlatformVisor({
             {visualMode === "IMAGE_INFOGRAPHIC" && (
               <div className="space-y-3.5">
                 {/* Live Provider Connection Badges + Quick Config Toggle */}
-                <div className="rounded-xl border border-slate-800 bg-[#05070c] p-3 space-y-2.5">
+                <div className="rounded-xl border border-slate-700/70 bg-[#05070c] p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span
@@ -854,7 +854,7 @@ export function LinkedInPlatformVisor({
                   </div>
 
                   {showApiKeysPanel && (
-                    <div className="pt-2.5 border-t border-slate-800 space-y-2.5">
+                    <div className="pt-2.5 border-t border-slate-700/70 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap gap-1.5">
                           {VISUAL_API_PROVIDERS.map((prov) => {
@@ -910,7 +910,7 @@ export function LinkedInPlatformVisor({
                               ? "Pega una nueva clave para sustituir la actual..."
                               : activeKeyProviderMeta.placeholder
                           }
-                          className="flex-1 min-w-[200px] rounded-lg bg-[#020306] border border-slate-700 px-3 py-1.5 text-xs text-white font-mono placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                          className="flex-1 min-w-[200px] rounded-lg bg-[#050811] border border-slate-700 px-3 py-1.5 text-xs text-white font-mono placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
                         />
                         <button
                           type="button"
@@ -953,7 +953,7 @@ export function LinkedInPlatformVisor({
                     <select
                       value={visualType}
                       onChange={(e) => setVisualType(e.target.value as "INFOGRAPHIC" | "IMAGE")}
-                      className="mt-1 w-full rounded-lg bg-[#020306] border border-slate-700 px-2.5 py-1.5 text-xs text-white"
+                      className="mt-1 w-full rounded-lg bg-[#050811] border border-slate-700 px-2.5 py-1.5 text-xs text-white"
                     >
                       <option value="INFOGRAPHIC">📊 Infografía Estructurada</option>
                       <option value="IMAGE">🖼️ Imagen Editorial</option>
@@ -964,7 +964,7 @@ export function LinkedInPlatformVisor({
                     <select
                       value={visualProvider}
                       onChange={(e) => setVisualProvider(e.target.value as "z_image" | "svg_local" | "nano_banana" | "gpt_images")}
-                      className="mt-1 w-full rounded-lg bg-[#020306] border border-slate-700 px-2.5 py-1.5 text-xs text-white"
+                      className="mt-1 w-full rounded-lg bg-[#050811] border border-slate-700 px-2.5 py-1.5 text-xs text-white"
                     >
                       <option value="z_image">
                         ⚡ Z-Image-Turbo (GPU Local MiniPC · 0 €){providerCreds.z_image?.configured ? " · ✓ Listo" : " · Offline"}
@@ -995,7 +995,7 @@ export function LinkedInPlatformVisor({
                       value={visualPrompt}
                       onChange={(e) => setVisualPrompt(e.target.value)}
                       placeholder="Ej. Infografía limpia fondo oscuro comparando métricas vacías vs engagement real..."
-                      className="flex-1 rounded-lg bg-[#020306] border border-slate-700 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-400"
+                      className="flex-1 rounded-lg bg-[#050811] border border-slate-700 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-400"
                     />
                     <button
                       type="button"
@@ -1057,7 +1057,7 @@ export function LinkedInPlatformVisor({
                 )}
 
                 {visualAssetUrl ? (
-                  <div className="rounded-xl border border-slate-700 bg-[#020306] p-2 overflow-hidden flex items-center justify-center">
+                  <div className="rounded-xl border border-slate-700 bg-[#050811] p-2 overflow-hidden flex items-center justify-center">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={visualAssetUrl}
@@ -1066,7 +1066,7 @@ export function LinkedInPlatformVisor({
                     />
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-dashed border-slate-700 bg-[#020306] p-8 text-center text-xs text-slate-500">
+                  <div className="rounded-xl border border-dashed border-slate-700 bg-[#050811] p-8 text-center text-xs text-slate-500">
                     Haz clic en <strong>&ldquo;✨ Generar Imagen / Infografía&rdquo;</strong> para crear el gráfico directamente a partir del texto de tu publicación.
                   </div>
                 )}

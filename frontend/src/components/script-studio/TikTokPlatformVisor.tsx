@@ -1,19 +1,20 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useMemo } from "react";
 import {
   Check,
   Clock,
   Copy,
   Hash,
-  Layers,
   RefreshCw,
   Repeat,
+  Save,
   Search,
   Sparkles,
   Tv,
   Zap,
 } from "lucide-react";
+import { ThumbnailCoverStudio } from "@/components/ThumbnailCoverStudio";
 import type { ABPackagingVariant, HookCandidate, TwoColumnScriptBlock } from "@/types/engine";
 
 interface TikTokPlatformVisorProps {
@@ -25,12 +26,16 @@ interface TikTokPlatformVisorProps {
   tiktokCaption: string;
   searchHook: string;
   hashtags: string[];
+  saving?: boolean;
+  optimizing?: boolean;
   onUpdateCaption: (caption: string) => void;
   onUpdateSearchHook: (searchHook: string) => void;
   onOpenTeleprompter: () => void;
   onCopy: (key: string, text: string, label: string) => Promise<void>;
   copiedKey: string | null;
   onSyncFromMaster: () => void;
+  onOptimizeWithAI: () => void;
+  onSave: () => void;
 }
 
 export function TikTokPlatformVisor({
@@ -42,67 +47,81 @@ export function TikTokPlatformVisor({
   tiktokCaption,
   searchHook,
   hashtags,
+  saving = false,
+  optimizing = false,
   onUpdateCaption,
   onUpdateSearchHook,
   onOpenTeleprompter,
   onCopy,
   copiedKey,
   onSyncFromMaster,
+  onOptimizeWithAI,
+  onSave,
 }: TikTokPlatformVisorProps) {
-  const [coverTextA, setCoverTextA] = useState(
-    abVariants[0]?.title || projectTitle || "El Secreto Oculto"
+  const firstSentence = useMemo(
+    () => activeHook?.hook_text || blocks[0]?.audio_voiceover || "",
+    [activeHook, blocks]
   );
-  const [coverTextB, setCoverTextB] = useState(
-    abVariants[1]?.title || "No cometas este error"
-  );
-  const [activeCoverVariant, setActiveCoverVariant] = useState<"A" | "B">("A");
-
-  // Determine loop connection: last block voiceover connecting to first hook
-  const firstSentence = useMemo(() => {
-    return activeHook?.hook_text || blocks[0]?.audio_voiceover || "";
-  }, [activeHook, blocks]);
 
   const lastSentence = useMemo(() => {
     const last = blocks[blocks.length - 1];
     return last?.audio_voiceover || "";
   }, [blocks]);
 
-  const formattedHashtags = useMemo(() => {
-    return hashtags
-      .slice(0, 4)
-      .map((h) => (h.startsWith("#") ? h : `#${h}`))
-      .join(" ");
-  }, [hashtags]);
-
-  const currentCoverText = activeCoverVariant === "A" ? coverTextA : coverTextB;
+  const formattedHashtags = useMemo(
+    () =>
+      hashtags
+        .slice(0, 4)
+        .map((h) => (h.startsWith("#") ? h : `#${h}`))
+        .join(" "),
+    [hashtags]
+  );
 
   return (
     <div className="space-y-5">
-      {/* Header Bar */}
-      <div className="bg-[#07090e] border border-slate-800/90 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+      {/* Unified Action Header */}
+      <div className="rounded-2xl border border-slate-700/75 bg-slate-900/80 shadow-lg shadow-black/30 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 font-bold">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300">
               <Zap className="w-4 h-4" />
             </span>
             <h3 className="text-sm font-bold text-white tracking-tight">
-              Visor Especializado: TikTok (Search SEO &amp; Bucle Infinito)
+              TikTok (Search SEO &amp; Bucle)
             </h3>
-            <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono text-[11px] font-semibold">
-              Search &lt;100c · Loop infinito · Ritmo 1.5s
+            <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-200 font-mono text-[11px] font-semibold">
+              Search &lt;100c · Loop · Portada 9:16
             </span>
           </div>
-          <p className="text-xs text-slate-400">
-            Optimizada para el motor de búsqueda de TikTok y para superar el 100% de retención con estructura en bucle.
+          <p className="text-xs text-slate-300">
+            Optimiza búsqueda SEO y caption con IA, crea la portada y guarda para el Planificador.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={onOptimizeWithAI}
+            disabled={optimizing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-violet-500 to-cyan-500 hover:from-violet-400 hover:to-cyan-400 disabled:opacity-60 text-slate-950 text-xs font-bold transition shadow-sm"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {optimizing ? "Optimizando..." : "Optimizar TikTok con IA"}
+          </button>
+
+          <button
+            type="button"
+            onClick={onSyncFromMaster}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-600 bg-slate-800 hover:border-cyan-400 text-xs font-semibold text-slate-100 transition"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-cyan-300" />
+            Sincronizar
+          </button>
+
+          <button
+            type="button"
             onClick={onOpenTeleprompter}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 text-xs font-bold transition"
-            title="Lanzar Teleprompter en pantalla completa"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-400/40 bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 text-xs font-semibold transition"
           >
             <Tv className="w-3.5 h-3.5" />
             Teleprompter
@@ -110,271 +129,193 @@ export function TikTokPlatformVisor({
 
           <button
             type="button"
-            onClick={onSyncFromMaster}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900/80 hover:border-cyan-400 text-xs font-semibold text-slate-200 transition"
-            title="Re-sincronizar desde los bloques del Guión Maestro"
+            onClick={onSave}
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-xs font-bold transition shadow-sm"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
-            Sincronizar
+            <Save className="w-3.5 h-3.5" />
+            {saving ? "Guardando..." : "Guardar TikTok"}
           </button>
         </div>
       </div>
 
-      {/* Main Grid: Script Left, SEO & Cover Right */}
       <div className="grid lg:grid-cols-12 gap-5">
-        {/* Left: TikTok Script with Loop Indicator (6 cols) */}
-        <div className="lg:col-span-6 space-y-4">
-          <div className="bg-[#07090e] border border-slate-800/90 rounded-xl p-4 sm:p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-cyan-400" />
-                  Guión de Alta Retención y Pacing TikTok
-                </h4>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Frases directas, sin rodeos, con interrupciones visuales en pantalla cada 2 segundos.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const fullText = blocks
-                    .map((b) => `${b.audio_voiceover}`)
-                    .join("\n\n");
-                  void onCopy("tiktok-script", fullText, "Guión de TikTok");
-                }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900 hover:border-cyan-400 text-xs font-semibold text-slate-200 transition"
-              >
-                {copiedKey === "tiktok-script" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
-                Copiar
-              </button>
+        {/* Left: Script + Seamless Loop (5 cols) */}
+        <div className="lg:col-span-5 rounded-2xl border border-slate-700/75 bg-slate-900/80 shadow-lg shadow-black/30 overflow-hidden flex flex-col">
+          <div className="bg-slate-800/50 border-b border-slate-700/60 px-4 py-3 flex items-center justify-between">
+            <div>
+              <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                <Zap className="w-4 h-4 text-cyan-400" />
+                Guión de Retención TikTok
+              </h4>
+              <p className="text-[11px] text-slate-300">
+                Frases directas con conexión en bucle
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                const fullText = blocks.map((b) => b.audio_voiceover).join("\n\n");
+                void onCopy("tiktok-script", fullText, "Guión de TikTok");
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-600 bg-slate-800 hover:border-cyan-400 text-xs font-semibold text-slate-100 transition"
+            >
+              {copiedKey === "tiktok-script" ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-slate-300" />
+              )}
+              Copiar
+            </button>
+          </div>
 
-            {/* Seamless Loop Box */}
-            <div className="rounded-lg border border-cyan-500/40 bg-cyan-950/20 p-3 space-y-2">
+          <div className="p-4 space-y-3 bg-[#080d1a] flex-1">
+            <div className="rounded-xl border border-cyan-400/35 bg-cyan-950/25 p-3 space-y-1.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-cyan-300 flex items-center gap-1.5">
                   <Repeat className="w-3.5 h-3.5" />
-                  Conexión de Bucle Perfecto (Seamless Loop):
+                  Bucle (Cierre → Inicio)
                 </span>
-                <span className="text-[10px] font-mono text-emerald-400 font-bold">
-                  Retención &gt; 100%
+                <span className="text-[10px] font-mono text-emerald-300 font-bold">
+                  Loop
                 </span>
               </div>
-              <div className="text-[11px] space-y-1">
-                <p className="text-slate-300">
-                  <span className="text-slate-500">Cierre:</span> &ldquo;{lastSentence || "Y es por eso que..."}&rdquo;
-                </p>
-                <p className="text-cyan-200 font-semibold">
-                  <span className="text-slate-500">→ Empalma con el inicio:</span> &ldquo;{firstSentence}&rdquo;
-                </p>
-              </div>
+              <p className="text-[11px] text-slate-200 line-clamp-2">
+                <strong className="text-white">Cierre:</strong> &ldquo;{lastSentence}&rdquo;
+              </p>
+              <p className="text-[11px] text-cyan-200 line-clamp-2">
+                <strong className="text-white">Empalma con:</strong> &ldquo;{firstSentence}&rdquo;
+              </p>
             </div>
 
-            {/* Blocks */}
-            <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
-              {blocks.map((block, idx) => (
+            <div className="space-y-2.5">
+              {blocks.map((b, i) => (
                 <div
-                  key={block.block_id || idx}
-                  className="rounded-lg border border-slate-800/80 bg-[#0b0e16] p-3 space-y-2 hover:border-slate-700 transition"
+                  key={b.block_id || i}
+                  className="rounded-xl border border-slate-700/80 bg-slate-900/75 p-3 space-y-1.5"
                 >
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-mono font-bold text-cyan-300">
-                      Paso {idx + 1}: {block.section_label}
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-cyan-200">
+                      {i + 1}. {b.section_label}
                     </span>
-                    <span className="font-mono text-slate-400 flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      ~{Math.round((block.audio_voiceover.split(/\s+/).length / 140) * 60)}s
+                    <span className="text-[10px] font-mono text-slate-300 flex items-center gap-1">
+                      <Clock className="w-3 h-3" /> ~{b.estimated_seconds}s
                     </span>
                   </div>
-                  <p className="text-xs text-slate-100 leading-relaxed font-sans">
-                    {block.audio_voiceover}
+                  <p className="text-xs text-slate-100 leading-relaxed">
+                    {b.audio_voiceover}
                   </p>
-                  {block.on_screen_text && (
-                    <div className="rounded bg-[#020306] border border-cyan-500/20 px-2 py-1 text-[11px] font-mono text-cyan-200">
-                      Texto pantalla: &ldquo;{block.on_screen_text}&rdquo;
-                    </div>
-                  )}
                 </div>
               ))}
             </div>
           </div>
         </div>
 
-        {/* Right: TikTok Search SEO, Caption & Cover (6 cols) */}
-        <div className="lg:col-span-6 space-y-4">
-          {/* SEO Search Hook & Caption */}
-          <div className="bg-[#07090e] border border-slate-800/90 rounded-xl p-4 sm:p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Search className="w-4 h-4 text-cyan-400" />
-                  TikTok Search SEO &amp; Caption
-                </h4>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Indexación en la barra de búsqueda de TikTok con términos exactos de intención.
-                </p>
-              </div>
+        {/* Right: SEO & Caption + ThumbnailCoverStudio (7 cols) */}
+        <div className="lg:col-span-7 space-y-5">
+          <div className="rounded-2xl border border-slate-700/75 bg-slate-900/80 shadow-lg shadow-black/30 overflow-hidden">
+            <div className="bg-slate-800/50 border-b border-slate-700/60 px-4 py-3 flex items-center justify-between">
+              <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                <Search className="w-4 h-4 text-cyan-400" />
+                TikTok Search SEO &amp; Caption
+              </h4>
               <button
                 type="button"
                 onClick={() =>
                   void onCopy(
                     "tiktok-meta",
-                    `SEARCH HOOK (SEO):\n${searchHook}\n\nCAPTION:\n${tiktokCaption}`,
-                    "TikTok SEO y Copy"
+                    `${searchHook}\n\n${tiktokCaption}`,
+                    "SEO y Caption TikTok"
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold transition"
               >
-                {copiedKey === "tiktok-meta" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedKey === "tiktok-meta" ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
                 Copiar Todo
               </button>
             </div>
 
-            {/* TikTok Search Bar Hook Input */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="tiktok-search-hook" className="font-semibold text-slate-200">
-                  Frase de Búsqueda (TikTok Search Bar &lt;100 chars)
-                </label>
-                <span
-                  className={`font-mono text-[11px] font-bold ${
-                    searchHook.length <= 100 ? "text-emerald-400" : "text-amber-400"
-                  }`}
-                >
-                  {searchHook.length} / 100 chars
-                </span>
+            <div className="p-4 space-y-3 bg-[#080d1a]">
+              <div>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <label className="text-slate-200 font-semibold">
+                    Frase de Búsqueda (TikTok Search &lt;100 chars)
+                  </label>
+                  <span
+                    className={`font-mono text-[11px] font-bold ${
+                      searchHook.length > 100 ? "text-amber-300" : "text-emerald-300"
+                    }`}
+                  >
+                    {searchHook.length} / 100
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={searchHook}
+                  onChange={(e) => onUpdateSearchHook(e.target.value)}
+                  className="w-full rounded-lg bg-[#050811] border border-slate-700/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                />
               </div>
-              <input
-                id="tiktok-search-hook"
-                type="text"
-                value={searchHook}
-                onChange={(e) => onUpdateSearchHook(e.target.value)}
-                placeholder="Ej: como editar videos con inteligencia artificial en 2026..."
-                className="w-full rounded-lg bg-[#020306] border border-slate-700 px-3 py-2 text-xs text-cyan-200 font-mono focus:outline-none focus:border-cyan-400"
-              />
-            </div>
 
-            {/* Caption Textarea */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="tiktok-caption" className="font-semibold text-slate-200">
-                  Descripción Corta &amp; Hashtags
-                </label>
-                <button
-                  type="button"
-                  onClick={() => onUpdateCaption(`${tiktokCaption.trim()} ${formattedHashtags}`)}
-                  className="text-[11px] text-cyan-300 hover:underline font-mono"
-                >
-                  + Añadir Hashtags
-                </button>
+              <div>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <label className="text-slate-200 font-semibold">
+                    Descripción Corta &amp; Hashtags
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (formattedHashtags) {
+                        onUpdateCaption(`${tiktokCaption.trim()}\n\n${formattedHashtags}`);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300 hover:text-cyan-200"
+                  >
+                    <Hash className="w-3 h-3" /> + Hashtags
+                  </button>
+                </div>
+                <textarea
+                  rows={4}
+                  value={tiktokCaption}
+                  onChange={(e) => onUpdateCaption(e.target.value)}
+                  className="w-full rounded-lg bg-[#050811] border border-slate-700/80 px-3 py-2 text-xs text-slate-100 leading-relaxed focus:outline-none focus:border-cyan-400"
+                />
               </div>
-              <textarea
-                id="tiktok-caption"
-                rows={4}
-                value={tiktokCaption}
-                onChange={(e) => onUpdateCaption(e.target.value)}
-                placeholder="Copy rápido para TikTok con gancho y hashtags de nicho..."
-                className="w-full rounded-lg bg-[#020306] border border-slate-700 px-3 py-2 text-xs text-slate-100 leading-relaxed focus:outline-none focus:border-cyan-400"
-              />
+
+              {hashtags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {hashtags.slice(0, 5).map((tag) => (
+                    <span
+                      key={tag}
+                      className="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-400/30 text-cyan-200 font-mono text-[11px]"
+                    >
+                      {tag.startsWith("#") ? tag : `#${tag}`}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* TikTok Grid Cover Studio */}
-          <div className="bg-[#07090e] border border-slate-800/90 rounded-xl p-4 sm:p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-cyan-400" />
-                  Portada de Cuadrícula TikTok (Video Cover)
-                </h4>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Texto flotante grande para la pestaña de videos de tu perfil de TikTok.
-                </p>
-              </div>
-
-              {/* A/B Selector */}
-              <div className="inline-flex rounded-lg border border-slate-800 bg-[#020306] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveCoverVariant("A")}
-                  className={`px-2.5 py-1 text-xs font-bold rounded ${
-                    activeCoverVariant === "A" ? "bg-cyan-500 text-slate-950" : "text-slate-400"
-                  }`}
-                >
-                  Texto A
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveCoverVariant("B")}
-                  className={`px-2.5 py-1 text-xs font-bold rounded ${
-                    activeCoverVariant === "B" ? "bg-cyan-500 text-slate-950" : "text-slate-400"
-                  }`}
-                >
-                  Texto B
-                </button>
-              </div>
+          <div className="rounded-2xl border border-slate-700/75 bg-slate-900/80 shadow-lg shadow-black/30 overflow-hidden">
+            <div className="bg-slate-800/50 border-b border-slate-700/60 px-4 py-3 flex items-center justify-between">
+              <h4 className="text-sm font-bold text-white">
+                Portada de Vídeo TikTok (9:16)
+              </h4>
+              <span className="text-[11px] font-mono text-cyan-200">
+                Canvas + IA Z-Image
+              </span>
             </div>
-
-            {/* Inputs */}
-            <div className="grid sm:grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="text-slate-300 font-semibold block mb-1">
-                  Texto de Portada A
-                </label>
-                <input
-                  type="text"
-                  value={coverTextA}
-                  onChange={(e) => setCoverTextA(e.target.value)}
-                  className="w-full rounded-lg bg-[#020306] border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
-                />
-              </div>
-              <div>
-                <label className="text-slate-300 font-semibold block mb-1">
-                  Texto de Portada B
-                </label>
-                <input
-                  type="text"
-                  value={coverTextB}
-                  onChange={(e) => setCoverTextB(e.target.value)}
-                  className="w-full rounded-lg bg-[#020306] border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
-                />
-              </div>
-            </div>
-
-            {/* Visual Cover Simulation */}
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-6 p-4 rounded-xl bg-[#020306] border border-slate-800">
-              <div className="relative w-[160px] h-[240px] rounded-xl overflow-hidden border-2 border-slate-700 bg-gradient-to-t from-slate-950 via-cyan-950/40 to-slate-900 flex flex-col justify-end p-2.5 shadow-xl">
-                {/* Simulated TikTok thumbnail card */}
-                <div className="rounded bg-black/80 border border-cyan-400/40 px-2 py-1 text-center mb-4">
-                  <span className="text-[11px] font-black text-cyan-300 uppercase leading-tight tracking-wide">
-                    {currentCoverText}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-[9px] text-slate-400 font-mono">
-                  <span>▶ 42.5K</span>
-                  <span>TikTok</span>
-                </div>
-              </div>
-
-              <div className="space-y-2 text-xs max-w-xs">
-                <p className="text-[11px] text-slate-300 font-semibold">
-                  📌 Recomendación de diseño TikTok:
-                </p>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Usa entre 3 y 5 palabras de contraste alto (amarillo sobre negro o cian sobre negro) para que el espectador que visita tu perfil entienda de inmediato el valor de cada video.
-                </p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void onCopy("tiktok-cover-text", currentCoverText, "Texto de portada TikTok")
-                  }
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 text-xs font-semibold transition"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  Copiar Texto para Portada de TikTok
-                </button>
-              </div>
+            <div className="p-4 bg-[#080d1a]">
+              <ThumbnailCoverStudio
+                assetCode={assetCode}
+                projectTitle={projectTitle}
+                abVariants={abVariants}
+              />
             </div>
           </div>
         </div>
