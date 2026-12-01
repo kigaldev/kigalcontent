@@ -50,6 +50,7 @@ import { CreatorProfileModal } from "@/components/CreatorProfileModal";
 import type { CreatorModalTab } from "@/components/ProfileBubbleMenu";
 import { BackendStatusModal } from "@/components/BackendStatusModal";
 import { N8nWorkflowsHub } from "@/components/N8nWorkflowsHub";
+import { InspirationBankView } from "@/components/InspirationBankView";
 import { SocialCredentialsSettings } from "@/components/SocialCredentialsSettings";
 
 interface ToolMeta {
@@ -88,6 +89,11 @@ const TOOL_META: Record<ActiveStudioTab, ToolMeta> = {
     title: "Resultados y Retención",
     description: "Diagnóstico RMT-A, retención y pruebas Watch Time Share.",
     icon: BarChart3,
+  },
+  "inspiration-bank": {
+    title: "Banco de Inspiración",
+    description: "Sube Reels, capturas o enlaces de referencia para replicar su estilo y edición con IA.",
+    icon: Sparkles,
   },
   "automations-n8n": {
     title: "Automatizaciones n8n",
@@ -576,6 +582,11 @@ export default function KigalContentStudioPage() {
           )}
           {activeTab === "analytics-rmta" && (
             <ClosedLoopAnalyticsView
+              onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
+            />
+          )}
+          {activeTab === "inspiration-bank" && (
+            <InspirationBankView
               onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
             />
           )}

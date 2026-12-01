@@ -142,6 +142,15 @@ export function StudioNavigationDrawer({
             badge: "DM",
             badgeTone: "cyan",
           },
+          {
+            id: "inspiration-bank",
+            title: "Banco de Inspiración",
+            description: "Sube Reels, imágenes o enlaces para replicar estilos y edición",
+            icon: Sparkles,
+            tab: "inspiration-bank",
+            badge: "IA",
+            badgeTone: "cyan",
+          },
         ],
       },
       {

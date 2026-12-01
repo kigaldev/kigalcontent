@@ -16,6 +16,7 @@ export type ActiveStudioTab =
   | "publishing-hitl"
   | "ads-studio"
   | "analytics-rmta"
+  | "inspiration-bank"
   | "automations-n8n"
   | "connections-apis";
 

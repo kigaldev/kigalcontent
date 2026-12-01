@@ -149,6 +149,26 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface InspirationReferenceItem {
+  id: string;
+  title: string;
+  media_type: string;
+  source_url: string | null;
+  thumbnail_url: string | null;
+  what_i_like: string;
+  ai_breakdown: {
+    hook_pattern?: string;
+    editing_pace?: string;
+    visual_style?: string;
+    subtitle_style?: string;
+    replicable_formula?: string;
+    tags?: string[];
+    analyzed_by?: string;
+  };
+  apply_to_future: boolean;
+  created_at: string | null;
+}
+
 export const apiClient = {
   get apiBase(): string {
     return getApiBaseUrl();
@@ -775,6 +795,42 @@ export const apiClient = {
     }>("/publishing/media/upload", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  listInspiration: () =>
+    requestJson<{ items: InspirationReferenceItem[]; active_count: number }>("/inspiration"),
+
+  createInspiration: (payload: {
+    title: string;
+    media_type: string;
+    source_url?: string;
+    thumbnail_url?: string;
+    preview_image_base64?: string;
+    what_i_like?: string;
+    apply_to_future?: boolean;
+  }) =>
+    requestJson<InspirationReferenceItem>("/inspiration", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateInspiration: (
+    id: string,
+    payload: { title?: string; what_i_like?: string; apply_to_future?: boolean }
+  ) =>
+    requestJson<InspirationReferenceItem>(`/inspiration/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteInspiration: (id: string) =>
+    requestJson<{ deleted: boolean; id: string }>(`/inspiration/${id}`, {
+      method: "DELETE",
+    }),
+
+  createProjectFromInspiration: (id: string) =>
+    requestJson<ContentProject>(`/inspiration/${id}/to-project`, {
+      method: "POST",
     }),
 
   getBestTimes: (channel: string, timezone = "Europe/Madrid") =>

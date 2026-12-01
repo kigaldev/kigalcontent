@@ -35,6 +35,7 @@ const TOOL_LABELS: Record<ActiveStudioTab, string> = {
   "publishing-hitl": "Distribución y Publicación",
   "ads-studio": "Estudio de Ads",
   "analytics-rmta": "Resultados y Retención",
+  "inspiration-bank": "Banco de Inspiración",
   "automations-n8n": "Automatizaciones n8n",
   "connections-apis": "Conexiones Oficiales y LLM",
 };

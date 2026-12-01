@@ -36,6 +36,7 @@ from app.models.entities import (
     CreatorProfile,
     HookVaultEntry,
     Idea,
+    InspirationReference,
     LearnedRule,
     PerformanceSnapshot,
     PublishingMediaAsset,
@@ -5945,8 +5946,8 @@ async def upload_publishing_media(
     except Exception:
         raise HTTPException(status_code=400, detail="Imagen base64 inválida.")
 
-    if len(decoded) > 8 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="La imagen supera el límite de 8 MB.")
+    if len(decoded) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="El archivo supera el límite de 25 MB.")
 
     ct = (body.content_type or "image/jpeg").lower().strip()
     ext = "jpg"
@@ -5956,6 +5957,10 @@ async def upload_publishing_media(
         ext = "webp"
     elif "mp4" in ct:
         ext = "mp4"
+    elif "quicktime" in ct or "mov" in ct:
+        ext = "mov"
+    elif "webm" in ct:
+        ext = "webm"
 
     asset = PublishingMediaAsset(
         filename=body.filename or f"slide.{ext}",
@@ -6007,6 +6012,274 @@ async def serve_publishing_media(
         media_type=asset.content_type or "image/jpeg",
         headers={"Cache-Control": "public, max-age=31536000, immutable"},
     )
+
+
+# --- 13. Banco de Inspiración (Reels, Imágenes & Referencias de Edición) ---
+
+
+class InspirationCreateRequest(BaseModel):
+    title: str = Field(..., min_length=2, max_length=255)
+    media_type: str = Field(default="reel_video", max_length=40)
+    source_url: str | None = None
+    thumbnail_url: str | None = None
+    preview_image_base64: str | None = None
+    what_i_like: str = ""
+    apply_to_future: bool = True
+
+
+class InspirationUpdateRequest(BaseModel):
+    title: str | None = None
+    what_i_like: str | None = None
+    apply_to_future: bool | None = None
+
+
+def _serialize_inspiration(row: InspirationReference) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "title": row.title,
+        "media_type": row.media_type,
+        "source_url": row.source_url,
+        "thumbnail_url": row.thumbnail_url,
+        "what_i_like": row.what_i_like,
+        "ai_breakdown": row.ai_breakdown or {},
+        "apply_to_future": bool(row.apply_to_future),
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+async def _analyze_inspiration_with_ai(
+    *,
+    db: AsyncSession,
+    title: str,
+    media_type: str,
+    source_url: str | None,
+    what_i_like: str,
+    preview_image_base64: str | None,
+) -> dict[str, Any]:
+    """Analyze an inspiration image/video frame (Gemini Vision if available) or notes into a replicable formula."""
+    import json as _json
+
+    prompt_text = (
+        "Eres el Director Creativo de KigalContent (estilo @kikegallego_, España, IA y automatización para pymes). "
+        "Analiza esta referencia visual/de vídeo que el creador quiere usar como inspiración y extrae una fórmula replicable en español claro y conciso.\n"
+        f"Título: {title}\n"
+        f"Tipo: {media_type}\n"
+        f"Enlace: {source_url or 'Ninguno'}\n"
+        f"Qué le gusta al creador: {what_i_like or 'No especificado'}\n\n"
+        "Devuelve EXCLUSIVAMENTE JSON válido con estas claves:\n"
+        '{"hook_pattern": "Cómo atrapa la atención en los primeros 3 segundos", '
+        '"editing_pace": "Ritmo de cortes, cambios de plano o transición", '
+        '"visual_style": "Encuadre, colores, iluminación o composición destacable", '
+        '"subtitle_style": "Estilo de subtítulos o texto en pantalla", '
+        '"replicable_formula": "Guía paso a paso en 2 frases para replicarlo en tus próximos Reels/carruseles", '
+        '"tags": ["tag1", "tag2", "tag3"]}'
+    )
+
+    # 1. Try Gemini Vision if an image/frame + Gemini key is available
+    gemini_cred = (
+        await db.execute(select(SocialCredential).where(SocialCredential.channel == "gemini_nano_banana"))
+    ).scalar_one_or_none()
+    gemini_key = (gemini_cred.access_token if gemini_cred else "") or os.getenv("GEMINI_API_KEY", "")
+
+    if gemini_key:
+        parts: list[dict[str, Any]] = [{"text": prompt_text}]
+        if preview_image_base64:
+            raw_b64 = preview_image_base64.strip()
+            mime = "image/jpeg"
+            if "," in raw_b64 and raw_b64.lower().startswith("data:"):
+                header, raw_b64 = raw_b64.split(",", 1)
+                if "png" in header.lower():
+                    mime = "image/png"
+                elif "webp" in header.lower():
+                    mime = "image/webp"
+            parts.append({"inline_data": {"mime_type": mime, "data": raw_b64}})
+        try:
+            async with httpx.AsyncClient(timeout=25.0) as client:
+                r = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gemini_key}",
+                    json={
+                        "contents": [{"parts": parts}],
+                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.35},
+                    },
+                )
+                if r.status_code == 200:
+                    cands = r.json().get("candidates") or []
+                    if cands:
+                        txt = ((cands[0].get("content") or {}).get("parts") or [{}])[0].get("text") or ""
+                        parsed = _json.loads(txt)
+                        if isinstance(parsed, dict) and parsed.get("replicable_formula"):
+                            parsed["analyzed_by"] = "Gemini 2.5 Flash Vision" if preview_image_base64 else "Gemini 2.5 Flash"
+                            return parsed
+        except Exception:
+            pass
+
+    # 2. Smart deterministic fallback (always fast & useful)
+    note_clean = (what_i_like or "").strip()
+    is_video = media_type in ("reel_video", "editing_style")
+    return {
+        "hook_pattern": (
+            f"Entrada directa al problema en 0–3s inspirada en «{title}»"
+            + (f" ({note_clean[:90]})" if note_clean else ".")
+        ),
+        "editing_pace": (
+            "Cortes limpios cada 2–3 segundos con cambio de plano o zoom suave"
+            if is_video
+            else "Una sola idea por diapositiva con lectura rápida de izquierda a derecha"
+        ),
+        "visual_style": (
+            "Encuadre limpio 9:16 con zona segura libre arriba (10%) y abajo (15%)"
+            if is_video
+            else "Diseño editorial 4:5 con mucho aire, tipografía limpia y acento único de marca"
+        ),
+        "subtitle_style": (
+            "Subtítulos dinámicos de 3–4 palabras por línea en zona central-baja"
+            if is_video
+            else "Titular corto en negrita + frase breve de apoyo debajo"
+        ),
+        "replicable_formula": (
+            f"1) Abre con el patrón de «{title}» sin saludos. "
+            f"2) Aplica {note_clean[:120] if note_clean else 'este ritmo visual limpio'} y cierra con llamada a comentario o DM."
+        ),
+        "tags": ["Reels", "Edición", "Inspiración"] if is_video else ["Carrusel", "Diseño", "Inspiración"],
+        "analyzed_by": "Motor Editorial KigalContent",
+    }
+
+
+@router.get("/inspiration")
+async def list_inspiration_references(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    rows = (
+        await db.execute(select(InspirationReference).order_by(desc(InspirationReference.created_at)))
+    ).scalars().all()
+    return {
+        "items": [_serialize_inspiration(r) for r in rows],
+        "active_count": sum(1 for r in rows if r.apply_to_future),
+    }
+
+
+@router.post("/inspiration")
+async def create_inspiration_reference(
+    body: InspirationCreateRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    breakdown = await _analyze_inspiration_with_ai(
+        db=db,
+        title=body.title.strip(),
+        media_type=body.media_type.strip() or "reel_video",
+        source_url=body.source_url.strip() if body.source_url else None,
+        what_i_like=body.what_i_like.strip(),
+        preview_image_base64=body.preview_image_base64,
+    )
+    row = InspirationReference(
+        title=body.title.strip(),
+        media_type=body.media_type.strip() or "reel_video",
+        source_url=body.source_url.strip() if body.source_url else None,
+        thumbnail_url=body.thumbnail_url.strip() if body.thumbnail_url else None,
+        what_i_like=body.what_i_like.strip(),
+        ai_breakdown=breakdown,
+        apply_to_future=body.apply_to_future,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _serialize_inspiration(row)
+
+
+@router.patch("/inspiration/{ref_id}")
+async def update_inspiration_reference(
+    ref_id: uuid.UUID,
+    body: InspirationUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    row = (
+        await db.execute(select(InspirationReference).where(InspirationReference.id == ref_id))
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Referencia no encontrada.")
+    if body.title is not None and body.title.strip():
+        row.title = body.title.strip()
+    if body.what_i_like is not None:
+        row.what_i_like = body.what_i_like.strip()
+    if body.apply_to_future is not None:
+        row.apply_to_future = body.apply_to_future
+    await db.commit()
+    await db.refresh(row)
+    return _serialize_inspiration(row)
+
+
+@router.delete("/inspiration/{ref_id}")
+async def delete_inspiration_reference(
+    ref_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    row = (
+        await db.execute(select(InspirationReference).where(InspirationReference.id == ref_id))
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Referencia no encontrada.")
+    await db.delete(row)
+    await db.commit()
+    return {"deleted": True, "id": str(ref_id)}
+
+
+@router.post("/inspiration/{ref_id}/to-project", response_model=ProjectSummaryResponse)
+async def create_project_from_inspiration(
+    ref_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> ProjectSummaryResponse:
+    """Turn any saved Inspiration Reference into a ready-to-script Kanban project in 1 click."""
+    row = (
+        await db.execute(select(InspirationReference).where(InspirationReference.id == ref_id))
+    ).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Referencia no encontrada.")
+
+    ws = await _get_default_workspace(db)
+    bd = row.ai_breakdown or {}
+    is_carousel = row.media_type == "carousel_image"
+
+    notes_lines = [
+        f"✨ REFERENCIA DEL BANCO DE INSPIRACIÓN: {row.title}",
+    ]
+    if row.source_url:
+        notes_lines.append(f"🔗 Enlace / Archivo: {row.source_url}")
+    if row.what_i_like:
+        notes_lines.append(f"💡 Qué replicar: {row.what_i_like}")
+    if bd.get("hook_pattern"):
+        notes_lines.append(f"🧲 Gancho: {bd['hook_pattern']}")
+    if bd.get("editing_pace"):
+        notes_lines.append(f"✂️ Ritmo / Edición: {bd['editing_pace']}")
+    if bd.get("visual_style"):
+        notes_lines.append(f"🎨 Estilo visual: {bd['visual_style']}")
+    if bd.get("replicable_formula"):
+        notes_lines.append(f"📋 Fórmula: {bd['replicable_formula']}")
+
+    code = f"KC-{uuid.uuid4().hex[:5].upper()}"
+    proj = ContentProject(
+        workspace_id=ws.id,
+        asset_code=code,
+        working_title=f"Inspirado en: {row.title[:85]}",
+        current_state=FSMState.CAPTURED.value,
+        target_duration=DurationPreset.SHORT_45_60S.value,
+        conversion_goal=ConversionGoal.LEAD_MAGNET.value,
+        ice_score=8.5,
+        source_origin="inspiration_bank",
+        context_notes="\n".join(notes_lines),
+        target_platforms=["Instagram", "LinkedIn"] if is_carousel else ["Instagram", "TikTok", "YouTube"],
+        content_format=ContentFormat.TEXT_ONLY.value if is_carousel else ContentFormat.VIDEO_ONLY.value,
+        state_history=[
+            {
+                "from": "INIT",
+                "to": FSMState.CAPTURED.value,
+                "agent": "InspirationBank",
+                "tier": 1,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        ],
+    )
+    db.add(proj)
+    await db.commit()
+    await db.refresh(proj)
+    return ProjectSummaryResponse.model_validate(proj)
 
 
 
