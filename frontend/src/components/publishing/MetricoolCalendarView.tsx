@@ -4,8 +4,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Calendar as CalendarIcon,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Copy,
   ExternalLink,
@@ -128,7 +130,7 @@ function getPostStatusBadge(post: SocialPost): {
   if (status === "FAILED") {
     return { label: "Error", variant: "error" };
   }
-  if (status === "DRAFT") {
+  if (status === "DRAFT" || status === "READY_FOR_HITL" || !post.scheduled_at) {
     return { label: "Borrador", variant: "neutral" };
   }
   if (status === "MANUAL_REMINDER" || post.auto_publish === false) {
@@ -189,9 +191,11 @@ export function MetricoolCalendarView({
   refreshTrigger = 0,
   onContextSync,
 }: MetricoolCalendarViewProps) {
-  const { backendOnline, showToast } = useEngineStore();
+  const { backendOnline, projects, showToast } = useEngineStore();
 
   const [viewMode, setViewMode] = useState<CalendarViewMode>("week");
+  const [draftsExpanded, setDraftsExpanded] = useState<boolean>(false);
+  const [showAllDrafts, setShowAllDrafts] = useState<boolean>(false);
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [timezone, setTimezone] = useState<string>("Europe/Madrid");
   const [channelFilter, setChannelFilter] = useState<SocialChannel | "ALL">("ALL");
@@ -382,6 +386,41 @@ export function MetricoolCalendarView({
         projectedBySlot: projSlot,
       };
     }, [calendarData, channelFilter, timezone]);
+
+  // Filter out ghost drafts from already-published projects or disconnected channels by default
+  const { relevantDrafts, hiddenDraftsCount } = useMemo(() => {
+    const publishedProjectIds = new Set<string>();
+    for (const proj of projects) {
+      if (
+        proj.current_state === "PUBLISHED_LIVE" ||
+        proj.current_state === "AUDITED_CLOSED_LOOP"
+      ) {
+        publishedProjectIds.add(proj.id);
+      }
+    }
+    for (const p of calendarData.posts ?? []) {
+      if ((p.publish_status ?? "").toUpperCase() === "PUBLISHED" && p.project_id) {
+        publishedProjectIds.add(p.project_id);
+      }
+    }
+    const conn = calendarData.connected_channels;
+    const filtered = unscheduledDrafts.filter((post) => {
+      if (post.project_id && publishedProjectIds.has(post.project_id)) {
+        return false;
+      }
+      const chInfo = conn?.[post.channel];
+      if (chInfo && !chInfo.configured) {
+        return false;
+      }
+      return true;
+    });
+    return {
+      relevantDrafts: filtered,
+      hiddenDraftsCount: Math.max(0, unscheduledDrafts.length - filtered.length),
+    };
+  }, [calendarData, projects, unscheduledDrafts]);
+
+  const displayedDrafts = showAllDrafts ? unscheduledDrafts : relevantDrafts;
 
   const postsByDate = useMemo(() => {
     const map = new Map<string, SocialPost[]>();
@@ -874,17 +913,72 @@ export function MetricoolCalendarView({
         </div>
       )}
 
-      {/* Unscheduled Drafts Tray (draggable onto any slot) */}
+      {/* Compact Collapsible Unscheduled Drafts Tray (keeps calendar front-and-center) */}
       {unscheduledDrafts.length > 0 && viewMode !== "list" && (
-        <div className="nle-panel p-3 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-200">
-              📝 Borradores sin fecha ({unscheduledDrafts.length}) — arrastra uno a cualquier franja del calendario o haz clic para editar
-            </span>
+        <div className="nle-panel p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setDraftsExpanded((v) => !v)}
+              className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 hover:text-white transition"
+            >
+              {draftsExpanded ? (
+                <ChevronUp className="h-4 w-4 text-cyan-400" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-cyan-400" />
+              )}
+              <span>
+                📝 Borradores pendientes sin fecha ({relevantDrafts.length})
+              </span>
+              {!draftsExpanded && (
+                <span className="text-[11px] font-normal text-slate-400 hidden sm:inline">
+                  — pulsa para desplegar y arrastrar al calendario
+                </span>
+              )}
+            </button>
+
+            <div className="flex items-center gap-2">
+              {draftsExpanded && hiddenDraftsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllDrafts((v) => !v)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-900 hover:border-slate-500 text-[11px] text-slate-300 transition"
+                >
+                  {showAllDrafts
+                    ? "Ocultar redes sin conectar / ya publicados"
+                    : `Ver también ocultos (+${hiddenDraftsCount})`}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDraftsExpanded((v) => !v)}
+                className="px-2.5 py-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 hover:bg-cyan-500/20 text-[11px] font-semibold text-cyan-200 transition"
+              >
+                {draftsExpanded ? "Compactar" : "Ver borradores"}
+              </button>
+            </div>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {unscheduledDrafts.map((post) => renderPostCard(post, true))}
-          </div>
+
+          {draftsExpanded && (
+            displayedDrafts.length > 0 ? (
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 pt-1">
+                {displayedDrafts.map((post) => renderPostCard(post, true))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400 pt-1">
+                No hay borradores pendientes en tus redes conectadas.{" "}
+                {hiddenDraftsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllDrafts(true)}
+                    className="text-cyan-300 hover:underline font-semibold"
+                  >
+                    Ver los {hiddenDraftsCount} de redes sin conectar o ya publicados
+                  </button>
+                )}
+              </p>
+            )
+          )}
         </div>
       )}
 
