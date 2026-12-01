@@ -51,29 +51,19 @@ const SUB_TABS: Array<{
   shortLabel: string;
 }> = [
   {
-    id: "planner",
-    label: "1. 📅 Planificador Editorial",
-    shortLabel: "1. 📅 Planificador",
-  },
-  {
     id: "copy-native",
-    label: "2. ✍️ Copy por Red & Huella Nativa",
-    shortLabel: "2. ✍️ Copy & Huella",
+    label: "1. ✍️ Copy por Red & Huella Nativa",
+    shortLabel: "1. ✍️ Copy & Huella",
   },
   {
-    id: "autolists",
-    label: "3. ♻️ Autolistas Evergreen",
-    shortLabel: "3. ♻️ Autolistas",
-  },
-  {
-    id: "kigalchat-dm",
-    label: "4. 💬 KigalChat Auto-DM (Motor ManyChat Nativo)",
-    shortLabel: "4. 💬 KigalChat DM",
+    id: "planner",
+    label: "2. 📅 Planificador Editorial",
+    shortLabel: "2. 📅 Planificador",
   },
   {
     id: "hitl-audit",
-    label: "5. 🚀 Publicación Directa & Historial",
-    shortLabel: "5. 🚀 Publicar & Historial",
+    label: "3. 🚀 Publicación Directa & Historial",
+    shortLabel: "3. 🚀 Publicar & Historial",
   },
 ];
 
@@ -414,9 +404,13 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
       qcNativeProfile?.platform
   );
 
+  const isStandaloneKigalChat = activeSubTab === "kigalchat-dm";
+  const effectiveSubTab = activeSubTab === "autolists" ? "planner" : activeSubTab;
+
   return (
     <div className="space-y-5">
-      {/* Compact Glassy Header */}
+      {/* Compact Glassy Header (hidden when KigalChat Auto-DM is opened standalone from menu) */}
+      {!isStandaloneKigalChat && (
       <div className="glass-panel p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -429,12 +423,12 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
               </span>
             ) : (
               <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-300 font-mono text-[11px] font-medium">
-                Calendario &amp; Autolistas
+                Planificador &amp; Publicación
               </span>
             )}
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Programa en calendario, adapta el copy nativo, automatiza DMs y publica en tus redes.
+            Adapta el copy por red, organiza tu Planificador Editorial y publica en tus redes.
           </p>
         </div>
 
@@ -468,9 +462,10 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
           )}
         </div>
       </div>
+      )}
 
       {/* Explanatory Banner on Rules */}
-      {showTips && (
+      {!isStandaloneKigalChat && showTips && (
         <div className="rounded-2xl border border-cyan-400/25 bg-cyan-950/20 backdrop-blur-md p-4 text-xs text-slate-200 space-y-2">
           <div className="font-bold text-cyan-300 text-sm flex items-center gap-2">
             💡 ¿Por qué adaptamos el texto para cada red social?
@@ -496,15 +491,16 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
         </div>
       )}
 
-      {/* 5 Sub-Tabs Navigation (single row, no dimension shifts on selected state) */}
+      {/* 3 Sub-Tabs Navigation (Copy -> Planificador Editorial -> Publicación Directa) */}
+      {!isStandaloneKigalChat && (
       <div className="nle-panel px-2 sm:px-3 pt-1">
         <div
           role="tablist"
-          aria-label="Subsecciones de Planificador, Copy, Autolistas, KigalChat Auto-DM y Publicación"
+          aria-label="Subsecciones de Copy, Planificador Editorial y Publicación"
           className="flex items-center gap-1 sm:gap-2"
         >
           {SUB_TABS.map((tab, index) => {
-            const isSelected = activeSubTab === tab.id;
+            const isSelected = effectiveSubTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -537,13 +533,14 @@ export function PublishingAndHitlView({ onRefresh }: PublishingAndHitlViewProps)
           })}
         </div>
       </div>
+      )}
 
-      {/* Sub-Tab 1: Planificador Editorial (Default, works with or without active project) */}
+      {/* Sub-Tab: Planificador Editorial */}
       <div
         role="tabpanel"
         id={`${tabBaseId}-panel-planner`}
         aria-labelledby={`${tabBaseId}-tab-planner`}
-        hidden={activeSubTab !== "planner"}
+        hidden={effectiveSubTab !== "planner"}
       >
         <div>
           <MetricoolCalendarView

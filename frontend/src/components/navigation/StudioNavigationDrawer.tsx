@@ -132,6 +132,16 @@ export function StudioNavigationDrawer({
             icon: Compass,
             action: "guide",
           },
+          {
+            id: "pub-dm",
+            title: "KigalChat Auto-DM",
+            description: "Respuestas automáticas por palabra clave en cualquier momento",
+            icon: MessageCircleHeart,
+            tab: "publishing-hitl",
+            publishingSubTab: "kigalchat-dm",
+            badge: "DM",
+            badgeTone: "cyan",
+          },
         ],
       },
       {
@@ -161,14 +171,6 @@ export function StudioNavigationDrawer({
         label: "Distribución y Crecimiento",
         items: [
           {
-            id: "pub-planner",
-            title: "Planificador Editorial",
-            description: "Calendario visual y mejores horas",
-            icon: CalendarClock,
-            tab: "publishing-hitl",
-            publishingSubTab: "planner",
-          },
-          {
             id: "pub-copy",
             title: "Copy por Red y Huella Nativa",
             description: "Ajustes finales por plataforma",
@@ -177,20 +179,12 @@ export function StudioNavigationDrawer({
             publishingSubTab: "copy-native",
           },
           {
-            id: "pub-autolists",
-            title: "Autolistas Evergreen",
-            description: "Reciclaje automático de contenido",
-            icon: Repeat,
+            id: "pub-planner",
+            title: "Planificador Editorial",
+            description: "Calendario visual y programación",
+            icon: CalendarClock,
             tab: "publishing-hitl",
-            publishingSubTab: "autolists",
-          },
-          {
-            id: "pub-dm",
-            title: "KigalChat Auto-DM",
-            description: "Respuestas automáticas por palabra clave",
-            icon: MessageCircleHeart,
-            tab: "publishing-hitl",
-            publishingSubTab: "kigalchat-dm",
+            publishingSubTab: "planner",
           },
           {
             id: "pub-direct",
@@ -229,7 +223,7 @@ export function StudioNavigationDrawer({
           {
             id: "automations-n8n",
             title: "Automatizaciones n8n",
-            description: "Catálogo y gestión de los 5 flujos n8n",
+            description: "Catálogo y gestión de los 6 flujos n8n",
             icon: Workflow,
             tab: "automations-n8n",
           },
