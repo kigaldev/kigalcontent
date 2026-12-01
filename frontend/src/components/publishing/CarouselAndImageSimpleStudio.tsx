@@ -598,10 +598,55 @@ export function CarouselAndImageSimpleStudio({
         finalImageUrl: carouselUrls[idx] || undefined,
       }));
       setSlidesPlan(built);
-      showToast(
-        "success",
-        `✅ ${built.length} diapositivas preparadas con tu estilo de marca. Revisa los textos y pulsa Crear.`
-      );
+
+      // Instant 1-click magic: immediately render crisp 1080x1350 branded slides so they are
+      // ready and selected for Instagram right away (user can still edit any text/prompt or
+      // regenerate with Z-Image/Gemini afterwards!).
+      const renderedUrls: string[] = [];
+      const updatedPlan: EditableSlidePlan[] = [];
+      for (let i = 0; i < built.length; i++) {
+        const s = built[i];
+        try {
+          const composedDataUrl = await composeBrandedSlideJpegBase64({
+            theme: activeTheme,
+            showLogo,
+            aiVisualUrl: null,
+            stampText: stampTextOnImage,
+            headline: s.headline,
+            subtext: s.subtext,
+            role: s.role,
+            slideNumber: i + 1,
+            totalSlides: built.length,
+            authorName,
+            authorHandle,
+          });
+          const uploaded = await apiClient.uploadPublishingMedia({
+            filename: `carrusel-slide-${i + 1}-${Date.now()}.jpg`,
+            content_type: "image/jpeg",
+            data_base64: composedDataUrl,
+          });
+          renderedUrls.push(uploaded.url);
+          updatedPlan.push({ ...s, finalImageUrl: uploaded.url });
+        } catch {
+          updatedPlan.push(s);
+        }
+      }
+
+      if (renderedUrls.length > 0) {
+        setSlidesPlan(updatedPlan);
+        setCarouselUrls(renderedUrls);
+        setExcludedUrls({});
+        onPreviewSlideSelect?.(0);
+        showToast(
+          "success",
+          `✅ ${renderedUrls.length} diapositivas creadas con tu marca KG y marcadas para publicar. Edita cualquier texto o añade ilustraciones IA si quieres.`
+        );
+      } else {
+        showToast(
+          "info",
+          `✅ ${built.length} diapositivas propuestas. Pulsa «2️⃣ Crear las ${built.length} diapositivas» para generar sus imágenes.`
+        );
+      }
     } catch (err) {
       showToast(
         "error",
@@ -814,6 +859,7 @@ export function CarouselAndImageSimpleStudio({
     if (!backendOnline || slidesPlan.length === 0) return;
     setGeneratingAll({ current: 1, total: slidesPlan.length });
     let okCount = 0;
+    let lastErr = "";
     try {
       for (let i = 0; i < slidesPlan.length; i++) {
         setGeneratingAll({ current: i + 1, total: slidesPlan.length });
@@ -821,8 +867,8 @@ export function CarouselAndImageSimpleStudio({
         try {
           await generateSingleCarouselSlide(i, false);
           okCount++;
-        } catch {
-          // Continue with remaining slides
+        } catch (err) {
+          lastErr = err instanceof Error ? err.message : "Error desconocido";
         }
       }
       if (okCount > 0) {
@@ -831,7 +877,10 @@ export function CarouselAndImageSimpleStudio({
           `🚀 ¡Listo! ${okCount} diapositivas con tu marca y logo KG seleccionadas para publicar.`
         );
       } else {
-        showToast("error", "No se pudieron generar las diapositivas.");
+        showToast(
+          "error",
+          `No se pudieron generar las diapositivas${lastErr ? `: ${lastErr}` : "."}`
+        );
       }
     } finally {
       setGeneratingSlideIdx(null);
@@ -1183,7 +1232,7 @@ export function CarouselAndImageSimpleStudio({
                             </option>
                           ))}
                         </select>
-                        {existingImg && (
+                        {existingImg ? (
                           <button
                             type="button"
                             onClick={() => toggleCarouselUrlSelected(existingImg)}
@@ -1195,6 +1244,16 @@ export function CarouselAndImageSimpleStudio({
                           >
                             {isIncluded ? <Check className="h-3 w-3" /> : null}
                             <span>{isIncluded ? "Seleccionada para publicar" : "No incluir"}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy || Boolean(generatingAll)}
+                            onClick={() => void handleGenerateOneSlideClick(idx, false)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 transition"
+                            title="Pulsa para crear la imagen real de esta diapositiva y seleccionarla para publicar"
+                          >
+                            <span>⏳ Boceto — Pulsa para crear y seleccionar</span>
                           </button>
                         )}
                       </div>
