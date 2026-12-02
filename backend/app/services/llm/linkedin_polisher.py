@@ -85,7 +85,7 @@ async def polish_linkedin_post_task(
 
     cfg = router._effective_settings()
     eff_anthropic = anthropic_api_key.strip() or (cfg.get("anthropic_api_key") or "").strip()
-    eff_gemini = gemini_api_key.strip()
+    eff_gemini = gemini_api_key.strip() or (cfg.get("gemini_api_key") or "").strip()
     eff_openai = openai_api_key.strip()
     pref = (preferred_engine or "auto").strip().lower()
 
@@ -239,7 +239,7 @@ async def polish_linkedin_post_task(
         "gemini": _try_gemini,
         "openai": _try_openai,
     }
-    default_order = ["ollama_local", "anthropic", "gemini", "openai"]
+    default_order = ["gemini", "ollama_local", "anthropic", "openai"]
     order = [pref] + [k for k in default_order if k != pref] if pref in runners else default_order
 
     for engine_key in order:

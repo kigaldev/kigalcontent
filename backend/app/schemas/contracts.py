@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -726,6 +726,7 @@ class SystemConnectionsStatusResponse(BaseModel):
 
 class LLMProviderMode(str, Enum):
     AUTO = "auto"
+    GEMINI = "gemini"
     OLLAMA = "ollama"
     ANTHROPIC = "anthropic"
     OPENAI_COMPATIBLE = "openai_compatible"
@@ -765,6 +766,7 @@ class LLMConfigResponse(BaseModel):
     openai_compatible_base_url: str
     openai_compatible_model: str
     openai_compatible_key_configured: bool = False
+    gemini_key_configured: bool = False
     loaded_skills: list[LoadedSkillAgentSpec] = Field(default_factory=list)
     recommended_local_models: list[RecommendedLocalModel] = Field(default_factory=list)
 

@@ -515,6 +515,7 @@ export const apiClient = {
       openai_compatible_base_url: string;
       openai_compatible_model: string;
       openai_compatible_key_configured: boolean;
+      gemini_key_configured?: boolean;
     }>("/llm/config"),
 
   updateLLMConfig: (payload: {
@@ -540,6 +541,7 @@ export const apiClient = {
       openai_compatible_base_url: string;
       openai_compatible_model: string;
       openai_compatible_key_configured: boolean;
+      gemini_key_configured?: boolean;
     }>("/llm/config", {
       method: "PUT",
       body: JSON.stringify(payload),

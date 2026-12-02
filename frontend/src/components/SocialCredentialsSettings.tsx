@@ -212,7 +212,7 @@ const CHANNELS_GUIDE: SocialChannelGuide[] = [
   },
 ];
 
-type LLMProviderMode = "auto" | "ollama" | "openai_compatible" | "deterministic";
+type LLMProviderMode = "auto" | "gemini" | "ollama" | "openai_compatible" | "deterministic";
 
 interface MiniPCModelMeta {
   model_id: string;
@@ -286,7 +286,12 @@ const PROVIDER_MODE_DETAILS: Record<
   auto: {
     title: "Híbrido Inteligente (Auto)",
     effect:
-      "Al generar ideas, guiones o copy, KigalContent usa primero tu MiniPC Ollama; si el MiniPC estuviera apagado, pasa automáticamente a OpenRouter (si tiene clave) o al motor paramétrico de respaldo.",
+      "Prioriza Google Gemini 2.5 Flash (usando la API Key configurada en Motor Visual) por su mayor calidad y rapidez; si no hubiera clave o fallara, pasa automáticamente a tu MiniPC Ollama local y por último al respaldo determinista.",
+  },
+  gemini: {
+    title: "Google Gemini (Cloud Rápido)",
+    effect:
+      "Envía todas las generaciones de texto, ganchos, guiones y copy a Google Gemini 2.5 Flash usando la API Key ya guardada en Motor Visual (aunque no se use para generar imágenes).",
   },
   ollama: {
     title: "Solo MiniPC Local (Ollama)",
@@ -928,11 +933,22 @@ export const SocialCredentialsSettings: React.FC = () => {
                     {loadedSkills.length || 6} Skills Activas
                   </span>
                   <span className="text-[11px] font-mono bg-white/10 text-emerald-300 border border-emerald-400/30 px-2.5 py-0.5 rounded-full">
-                    Activo: {ollamaModel}
+                    Activo: {llmProvider === "gemini" ? "Gemini 2.5 Flash" : ollamaModel}
+                  </span>
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                      serverCreds.gemini_nano_banana?.configured
+                        ? "bg-sky-500/20 text-sky-200 border-sky-400/40"
+                        : "bg-slate-800/70 text-slate-400 border-slate-600/40"
+                    }`}
+                  >
+                    {serverCreds.gemini_nano_banana?.configured
+                      ? "Gemini Cloud: Conectado (Motor Visual)"
+                      : "Gemini Cloud: Sin API Key"}
                   </span>
                 </h2>
                 <p className="text-xs text-emerald-100/75 mt-1">
-                  Usa directamente los modelos locales instalados en la GPU de tu MiniPC (coste 0,00 € y privacidad total) o un endpoint compatible con OpenRouter.
+                  Prioriza Google Gemini 2.5 Flash (usando tu API Key de Motor Visual) y usa los modelos locales de tu MiniPC Ollama como respaldo a 0,00 €.
                 </p>
               </div>
             </div>
@@ -961,13 +977,21 @@ export const SocialCredentialsSettings: React.FC = () => {
 
           {/* 1-Click Provider Mode Selector (Auto-guarda al seleccionar + explicación clara) */}
           <div className="space-y-2.5">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {[
                 {
                   id: "auto" as const,
                   title: "Híbrido Inteligente (Auto)",
-                  sub: "MiniPC Ollama primero -> OpenRouter -> Instantáneo",
+                  sub: "Gemini Flash primero -> MiniPC Ollama -> Instantáneo",
                   icon: <Sparkles className="w-4 h-4 text-cyan-300" />,
+                },
+                {
+                  id: "gemini" as const,
+                  title: "Google Gemini (Cloud)",
+                  sub: serverCreds.gemini_nano_banana?.configured
+                    ? "Conectado vía Motor Visual · Máxima calidad"
+                    : "Añade tu API Key en Motor Visual",
+                  icon: <Sparkles className="w-4 h-4 text-sky-300" />,
                 },
                 {
                   id: "ollama" as const,

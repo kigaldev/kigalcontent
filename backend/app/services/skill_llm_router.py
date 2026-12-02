@@ -135,7 +135,11 @@ class HybridLLMRouter:
 
         effective = mode.value
         if mode == LLMProviderMode.AUTO:
-            if ollama_reachable:
+            if cfg.get("gemini_api_key") and ollama_reachable:
+                effective = f"gemini (gemini-2.5-flash) -> ollama ({cfg['ollama_model']}) fallback"
+            elif cfg.get("gemini_api_key"):
+                effective = "gemini (gemini-2.5-flash) -> cloud/deterministic fallback"
+            elif ollama_reachable:
                 effective = f"ollama ({cfg['ollama_model']}) -> cloud fallback"
             elif cfg["anthropic_api_key"]:
                 effective = "anthropic (auto-fallback a deterministic)"
@@ -159,6 +163,7 @@ class HybridLLMRouter:
             openai_compatible_base_url=cfg["openai_compatible_base_url"],
             openai_compatible_model=cfg["openai_compatible_model"],
             openai_compatible_key_configured=bool(cfg["openai_compatible_api_key"]),
+            gemini_key_configured=bool(cfg.get("gemini_api_key")),
             loaded_skills=self.loader.list_loaded_skills(),
             recommended_local_models=RECOMMENDED_LOCAL_MODELS,
         )
@@ -334,7 +339,7 @@ class HybridLLMRouter:
             return None, "deterministic"
 
         system_prompt = self.loader.build_agent_system_prompt(agent_id, creator_profile)
-        attempts = ["ollama", "gemini", "anthropic", "openai_compatible"] if mode == "auto" else [mode]
+        attempts = ["gemini", "ollama", "anthropic", "openai_compatible"] if mode == "auto" else [mode]
 
         for provider in attempts:
             if provider == "ollama":

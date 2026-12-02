@@ -126,7 +126,7 @@ async def optimize_platform_copy_task(
 
     cfg = router._effective_settings()
     eff_anthropic = anthropic_api_key.strip() or (cfg.get("anthropic_api_key") or "").strip()
-    eff_gemini = gemini_api_key.strip()
+    eff_gemini = gemini_api_key.strip() or (cfg.get("gemini_api_key") or "").strip()
     eff_openai = openai_api_key.strip()
     pref = (preferred_engine or "auto").strip().lower()
 
@@ -254,9 +254,9 @@ async def optimize_platform_copy_task(
     engine_order = {
         "ollama": [_try_ollama, _try_gemini, _try_anthropic, _try_openai],
         "gemini": [_try_gemini, _try_ollama, _try_anthropic, _try_openai],
-        "anthropic": [_try_anthropic, _try_ollama, _try_gemini, _try_openai],
-        "openai": [_try_openai, _try_ollama, _try_gemini, _try_anthropic],
-    }.get(pref, [_try_ollama, _try_gemini, _try_anthropic, _try_openai])
+        "anthropic": [_try_anthropic, _try_gemini, _try_ollama, _try_openai],
+        "openai": [_try_openai, _try_gemini, _try_ollama, _try_anthropic],
+    }.get(pref, [_try_gemini, _try_ollama, _try_anthropic, _try_openai])
 
     for fn in engine_order:
         res = await fn()

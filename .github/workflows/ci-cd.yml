@@ -62,7 +62,7 @@ jobs:
         run: npm ci --workspaces=false --legacy-peer-deps
       - name: TypeScript Strict Check
         working-directory: frontend
-        run: npx tsc --noEmit
+        run: npm run typecheck
       - name: Production Build
         working-directory: frontend
         run: npm run build
