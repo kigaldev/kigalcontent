@@ -476,6 +476,8 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
   const [saving, setSaving] = useState(false);
   const [savingChannel, setSavingChannel] = useState<string | null>(null);
   const [optimizingChannel, setOptimizingChannel] = useState<string | null>(null);
+  const [aiPolishingMaster, setAiPolishingMaster] = useState(false);
+  const [aiMasterInstructions, setAiMasterInstructions] = useState("");
   const [showContextDrawer, setShowContextDrawer] = useState(false);
   const [showTeleprompter, setShowTeleprompter] = useState(false);
   const [showExporter, setShowExporter] = useState(false);
@@ -504,10 +506,11 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
     return leadMagnets[0]?.delivery_url || "[enlace a tu recurso]";
   }, [manychatTriggers, leadMagnets, leadMagnetKeyword]);
 
-  const hookVariants: HookCandidate[] = useMemo(() => {
-    // Only real hooks from the generated script: no invented hooks or hold rates.
-    return selectedDetail?.script?.hook_variants ?? [];
-  }, [selectedDetail]);
+  const [hookVariants, setHookVariants] = useState<HookCandidate[]>([]);
+
+  useEffect(() => {
+    setHookVariants(selectedDetail?.script?.hook_variants ?? []);
+  }, [selectedDetail?.project?.id, selectedDetail?.script?.id]);
 
   const activeHook = hookVariants[selectedHookIndex] ?? hookVariants[0] ?? null;
 
@@ -738,17 +741,81 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
   };
 
   const handleTogglePlatform = (platform: ScriptTargetPlatform) => {
-    setTargetPlatforms((prev) => {
-      const exists = prev.includes(platform);
-      if (exists) {
-        if (prev.length <= 1) {
-          showToast("error", "Debes mantener al menos una red social activa.");
-          return prev;
-        }
-        return prev.filter((p) => p !== platform);
+    const exists = targetPlatforms.includes(platform);
+    if (exists && targetPlatforms.length <= 1) {
+      showToast("error", "Debes mantener al menos una red social activa.");
+      return;
+    }
+    const nextPlatforms = exists
+      ? targetPlatforms.filter((p) => p !== platform)
+      : [...targetPlatforms, platform];
+    setTargetPlatforms(nextPlatforms);
+
+    if (selectedDetail?.project) {
+      setSelectedDetail({
+        ...selectedDetail,
+        project: { ...selectedDetail.project, target_platforms: nextPlatforms },
+      });
+      if (backendOnline) {
+        void apiClient
+          .updateProjectPlatforms(selectedDetail.project.id, nextPlatforms)
+          .then(() => onRefresh())
+          .catch((err) => {
+            showToast(
+              "error",
+              err instanceof Error ? err.message : "No se pudieron guardar las plataformas."
+            );
+          });
       }
-      return [...prev, platform];
+    }
+  };
+
+  const handleUpdateHook = (index: number, hookText: string) => {
+    setHookVariants((prev) => {
+      const next = prev.map((h, i) => (i === index ? { ...h, hook_text: hookText } : h));
+      if (index === selectedHookIndex) {
+        regeneratePlatformContents(blocks, hookText);
+      }
+      return next;
     });
+  };
+
+  const handlePolishMasterWithAI = async () => {
+    if (!selectedDetail?.script || !selectedDetail?.project) return;
+    setAiPolishingMaster(true);
+    try {
+      const res = await apiClient.aiPolishScript(selectedDetail.script.id, {
+        instructions: aiMasterInstructions,
+        working_title: selectedDetail.project.working_title,
+        context_notes: selectedDetail.project.context_notes ?? "",
+        duration_preset: preset,
+        conversion_goal: goal,
+        wpm_rate: wpm,
+        current_blocks: blocks,
+      });
+      setBlocks(res.script.two_column_blocks);
+      setHookVariants(res.script.hook_variants);
+      setSelectedHookIndex(0);
+      setSelectedDetail({ ...selectedDetail, script: res.script });
+      regeneratePlatformContents(
+        res.script.two_column_blocks,
+        res.script.hook_variants[0]?.hook_text ?? selectedDetail.project.working_title
+      );
+      await onRefresh();
+      showToast(
+        "success",
+        res.used_ai_llm
+          ? `✨ Ganchos y Guión Maestro pulidos con ${res.engine}.`
+          : "No se obtuvo respuesta IA; se mantuvo el borrador actual."
+      );
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Error al pulir el guión maestro con IA."
+      );
+    } finally {
+      setAiPolishingMaster(false);
+    }
   };
 
   const handleCleanSlopInBlocks = () => {
@@ -1061,6 +1128,7 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
           conversion_goal: goal,
           wpm_rate: wpm,
           two_column_blocks: timing.blocks,
+          hook_variants: hookVariants,
           selected_hook_index: selectedHookIndex,
         });
         setSelectedDetail({ ...selectedDetail, script: updated });
@@ -1429,6 +1497,7 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
             blocks={blocks}
             hookVariants={hookVariants}
             selectedHookIndex={selectedHookIndex}
+            targetPlatforms={targetPlatforms}
             preset={preset}
             wpm={wpm}
             wordCount={timing.wordCount}
@@ -1439,10 +1508,16 @@ export function ScriptStudioView({ onRefresh }: ScriptStudioViewProps) {
             isUnderLimit={isUnderLimit}
             qualityAudit={qualityAudit}
             antiSlopEnabled={antiSlopEnabled}
+            aiPolishing={aiPolishingMaster}
+            aiInstructions={aiMasterInstructions}
+            onChangeAiInstructions={setAiMasterInstructions}
+            onPolishWithAI={() => void handlePolishMasterWithAI()}
+            onTogglePlatform={handleTogglePlatform}
             onSelectHook={(idx) => {
               setSelectedHookIndex(idx);
               regeneratePlatformContents(blocks, hookVariants[idx]?.hook_text);
             }}
+            onUpdateHook={handleUpdateHook}
             onUpdateBlock={handleUpdateBlock}
             onAddBlock={handleAddBlock}
             onRemoveBlock={handleRemoveBlock}

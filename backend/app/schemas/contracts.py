@@ -404,8 +404,23 @@ class ScriptUpdateRequest(BaseModel):
     conversion_goal: ConversionGoal | None = None
     wpm_rate: int = Field(default=140, ge=130, le=150)
     two_column_blocks: list[TwoColumnScriptBlock]
+    hook_variants: list[HookCandidate] | None = None
     selected_hook_index: int = Field(default=0, ge=0)
     ab_variants: list[ABPackagingVariant] | None = None
+
+
+class ScriptAIPolishRequest(BaseModel):
+    instructions: str = ""
+    working_title: str | None = None
+    context_notes: str | None = None
+    duration_preset: DurationPreset | None = None
+    conversion_goal: ConversionGoal | None = None
+    wpm_rate: int = Field(default=140, ge=130, le=150)
+    current_blocks: list[TwoColumnScriptBlock] | None = None
+
+
+class ProjectPlatformsUpdateRequest(BaseModel):
+    target_platforms: list[str] = Field(min_length=1)
 
 
 class ScriptResponse(BaseModel):

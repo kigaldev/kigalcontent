@@ -34,11 +34,13 @@ from app.models.entities import (
 )
 from app.schemas.contracts import (
     AuditLogResponse,
+    ConversionGoal,
     FSMState,
     FSMTransitionRequest,
     HITLTokenIssueRequest,
     HITLTokenIssueResponse,
     ProjectCreateRequest,
+    ProjectPlatformsUpdateRequest,
     ProjectSummaryResponse,
 )
 from app.services.domain_engines import (
@@ -368,6 +370,47 @@ async def transition_project_state(
         },
     )
 
+    return serialize_project_summary(project)
+
+
+@router.patch("/projects/{project_id}/platforms", response_model=ProjectSummaryResponse)
+async def update_project_platforms(
+    project_id: uuid.UUID,
+    body: ProjectPlatformsUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+) -> ProjectSummaryResponse:
+    """Persist target social platforms for a project and ensure drafts exist for enabled channels."""
+    project = (await db.execute(select(ContentProject).where(ContentProject.id == project_id))).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    allowed = {"YouTube", "Instagram", "TikTok", "LinkedIn", "X"}
+    cleaned = [p for p in dict.fromkeys(body.target_platforms) if p in allowed]
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Selecciona al menos una plataforma válida.")
+
+    project.target_platforms = cleaned
+    existing_posts = (
+        await db.execute(select(SocialPost).where(SocialPost.project_id == project.id))
+    ).scalars().all()
+    existing_channels = {p.channel for p in existing_posts}
+    missing = [p for p in cleaned if p not in existing_channels and p != "X"]
+    if missing:
+        try:
+            goal = ConversionGoal(project.conversion_goal)
+        except ValueError:
+            goal = ConversionGoal.EMAIL_LEAD_CAPTURE
+        create_filtered_social_drafts(
+            db,
+            project_id=project.id,
+            headline=project.working_title,
+            goal=goal,
+            target_platforms=missing,
+            context_notes=project.context_notes,
+        )
+
+    await db.commit()
+    await db.refresh(project)
     return serialize_project_summary(project)
 
 

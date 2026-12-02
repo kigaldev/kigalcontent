@@ -13,12 +13,26 @@ import {
   Tv,
   Wand2,
 } from "lucide-react";
-import type { DurationPreset, HookCandidate, TwoColumnScriptBlock } from "@/types/engine";
+import type {
+  DurationPreset,
+  HookCandidate,
+  ScriptTargetPlatform,
+  TwoColumnScriptBlock,
+} from "@/types/engine";
+
+const MASTER_PLATFORM_OPTIONS: Array<{ id: ScriptTargetPlatform; label: string }> = [
+  { id: "YouTube", label: "YouTube" },
+  { id: "Instagram", label: "Instagram" },
+  { id: "TikTok", label: "TikTok" },
+  { id: "LinkedIn", label: "LinkedIn" },
+  { id: "X", label: "X (Twitter)" },
+];
 
 interface MasterScriptVisorProps {
   blocks: TwoColumnScriptBlock[];
   hookVariants: HookCandidate[];
   selectedHookIndex: number;
+  targetPlatforms: ScriptTargetPlatform[];
   preset: DurationPreset;
   wpm: number;
   wordCount: number;
@@ -39,7 +53,13 @@ interface MasterScriptVisorProps {
     evidenceCount: number;
   };
   antiSlopEnabled: boolean;
+  aiPolishing?: boolean;
+  aiInstructions?: string;
+  onChangeAiInstructions?: (val: string) => void;
+  onPolishWithAI?: () => void;
+  onTogglePlatform?: (platform: ScriptTargetPlatform) => void;
   onSelectHook: (index: number) => void;
+  onUpdateHook?: (index: number, hookText: string) => void;
   onUpdateBlock: (index: number, field: keyof TwoColumnScriptBlock, value: string | number) => void;
   onAddBlock: () => void;
   onRemoveBlock: (index: number) => void;
@@ -54,6 +74,7 @@ export function MasterScriptVisor({
   blocks,
   hookVariants,
   selectedHookIndex,
+  targetPlatforms,
   wpm,
   wordCount,
   oralTimingSeconds,
@@ -63,7 +84,13 @@ export function MasterScriptVisor({
   isUnderLimit,
   qualityAudit,
   antiSlopEnabled,
+  aiPolishing = false,
+  aiInstructions = "",
+  onChangeAiInstructions,
+  onPolishWithAI,
+  onTogglePlatform,
   onSelectHook,
+  onUpdateHook,
   onUpdateBlock,
   onAddBlock,
   onRemoveBlock,
@@ -158,6 +185,61 @@ export function MasterScriptVisor({
             {qualityAudit.evidenceCount} cifras
           </span>
         </div>
+
+        {/* Direct Platform Selector + AI Co-Editor inside Master Script */}
+        <div className="border-t border-slate-700/60 bg-slate-900/60 px-4 py-3.5 sm:px-5 space-y-3">
+          {onTogglePlatform && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                  Redes activas:
+                </span>
+                {MASTER_PLATFORM_OPTIONS.map((plat) => {
+                  const active = targetPlatforms.includes(plat.id);
+                  return (
+                    <button
+                      key={plat.id}
+                      type="button"
+                      onClick={() => onTogglePlatform(plat.id)}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                        active
+                          ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-200 shadow-sm"
+                          : "border-slate-700 bg-[#050811] text-slate-400 hover:border-slate-500 hover:text-slate-200"
+                      }`}
+                    >
+                      {active ? "✓ " : "+ "}
+                      {plat.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="text-[11px] text-slate-400">
+                Activa o desactiva aquí las redes de los siguientes pasos
+              </span>
+            </div>
+          )}
+
+          {onPolishWithAI && (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1 border-t border-slate-800/80">
+              <input
+                type="text"
+                value={aiInstructions}
+                onChange={(e) => onChangeAiInstructions?.(e.target.value)}
+                placeholder="Instrucciones opcionales para la IA (ej: hazlo más directo para pymes, añade un ejemplo real, tono cercano...)"
+                className="flex-1 rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-400"
+              />
+              <button
+                type="button"
+                disabled={aiPolishing}
+                onClick={onPolishWithAI}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-violet-500 to-cyan-500 hover:from-violet-400 hover:to-cyan-400 text-slate-950 text-xs font-bold transition shadow-md disabled:opacity-60 shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {aiPolishing ? "Puliendo con IA..." : "Pulir Ganchos y Guión con IA"}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Step 1 inside Master: HookLab */}
@@ -169,10 +251,10 @@ export function MasterScriptVisor({
                 <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-violet-500/25 text-violet-200 font-mono text-[11px]">
                   1
                 </span>
-                Elige tu Gancho de Apertura (0–3s)
+                Elige o Edita tu Gancho de Apertura (0–3s)
               </h4>
               <p className="text-[11px] text-slate-300 mt-0.5">
-                Haz clic en el ángulo ganador para aplicarlo en tus adaptaciones sociales.
+                Haz clic en una tarjeta para activarla o edita su texto directamente a mano.
               </p>
             </div>
             <span className="text-[11px] font-mono text-violet-200 bg-violet-500/20 border border-violet-400/40 px-2.5 py-1 rounded-full">
@@ -184,17 +266,24 @@ export function MasterScriptVisor({
             {hookVariants.slice(0, 3).map((hook, idx) => {
               const isSelected = selectedHookIndex === idx;
               return (
-                <button
+                <div
                   key={idx}
-                  type="button"
                   onClick={() => onSelectHook(idx)}
-                  className={`p-3.5 rounded-xl border text-left transition flex flex-col justify-between gap-2.5 ${
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSelectHook(idx);
+                    }
+                  }}
+                  className={`p-3.5 rounded-xl border text-left transition flex flex-col justify-between gap-2.5 cursor-pointer ${
                     isSelected
                       ? "border-violet-400 bg-violet-950/40 shadow-md shadow-violet-950/40 ring-1 ring-violet-400/30"
                       : "border-slate-700/80 bg-slate-900/70 hover:border-slate-500 text-slate-200"
                   }`}
                 >
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-violet-300 font-mono">
                         {hook.category}
@@ -209,14 +298,28 @@ export function MasterScriptVisor({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-white leading-relaxed font-medium">
-                      &ldquo;{hook.hook_text}&rdquo;
-                    </p>
+                    {onUpdateHook ? (
+                      <textarea
+                        rows={3}
+                        value={hook.hook_text}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectHook(idx);
+                        }}
+                        onChange={(e) => onUpdateHook(idx, e.target.value)}
+                        aria-label={`Texto del gancho ${hook.category}`}
+                        className="w-full rounded-lg bg-[#050811]/90 border border-slate-700/80 px-2.5 py-1.5 text-xs text-white leading-relaxed font-medium focus:outline-none focus:border-violet-400 resize-none"
+                      />
+                    ) : (
+                      <p className="text-xs text-white leading-relaxed font-medium">
+                        &ldquo;{hook.hook_text}&rdquo;
+                      </p>
+                    )}
                   </div>
                   <div className="text-[10px] text-slate-300 border-t border-slate-700/60 pt-2 truncate">
                     Visual: {hook.pattern_interrupt}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>

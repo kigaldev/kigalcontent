@@ -239,6 +239,12 @@ export const apiClient = {
       { method: "DELETE" }
     ),
 
+  updateProjectPlatforms: (projectId: string, targetPlatforms: ScriptTargetPlatform[]) =>
+    requestJson<ContentProject>(`/projects/${projectId}/platforms`, {
+      method: "PATCH",
+      body: JSON.stringify({ target_platforms: targetPlatforms }),
+    }),
+
   chatRefineIdea: (payload: IdeaChatRefineRequest) =>
     requestJson<IdeaChatRefineResponse>("/ideas/chat-refine", {
       method: "POST",
@@ -325,11 +331,33 @@ export const apiClient = {
       conversion_goal: ConversionGoal;
       wpm_rate: number;
       two_column_blocks: TwoColumnScriptBlock[];
+      hook_variants?: import("@/types/engine").HookCandidate[];
       selected_hook_index: number;
     }
   ) =>
     requestJson<import("@/types/engine").ScriptDocument>(`/scripts/${scriptId}`, {
       method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  aiPolishScript: (
+    scriptId: string,
+    payload: {
+      instructions?: string;
+      working_title?: string;
+      context_notes?: string;
+      duration_preset?: DurationPreset;
+      conversion_goal?: ConversionGoal;
+      wpm_rate?: number;
+      current_blocks?: TwoColumnScriptBlock[];
+    }
+  ) =>
+    requestJson<{
+      script: import("@/types/engine").ScriptDocument;
+      engine: string;
+      used_ai_llm: boolean;
+    }>(`/scripts/${scriptId}/ai-polish`, {
+      method: "POST",
       body: JSON.stringify(payload),
     }),
 
