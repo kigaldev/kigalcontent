@@ -1,5 +1,5 @@
 -r requirements.txt
-redis>=5.2.0
+redis>=8.2.0
 celery>=5.4.0
 faster-whisper>=1.1.0
 ctranslate2>=4.5.0
