@@ -15,7 +15,7 @@
     "@remotion/player": "^4.0.280",
     "@stylexjs/stylex": "^0.19.2",
     "lucide-react": "^0.483.0",
-    "next": "^15.2.4",
+    "next": "^16.5.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "remotion": "^4.0.280",
