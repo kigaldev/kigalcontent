@@ -14,7 +14,7 @@
     "@astryxdesign/theme-neutral": "^0.7.16",
     "@remotion/player": "^4.0.280",
     "@stylexjs/stylex": "^0.19.2",
-    "lucide-react": "^0.483.0",
+    "lucide-react": "^1.83.0",
     "next": "^15.2.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
