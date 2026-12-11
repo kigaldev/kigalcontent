@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.16",
-    "@astryxdesign/theme-neutral": "^0.7.16",
+    "@astryxdesign/theme-neutral": "^0.7.17",
     "@remotion/player": "^4.0.280",
     "@stylexjs/stylex": "^0.19.2",
     "lucide-react": "^0.483.0",
