@@ -14,7 +14,6 @@ RUN addgroup --system app && adduser --system --ingroup app app
 COPY --from=builder /wheels /wheels
 RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
 COPY --chown=app:app backend/ .
-COPY --chown=app:app claude-content-engine-skill/ ./claude-content-engine-skill/
 RUN mkdir -p /app/media_workspace/raw /app/media_workspace/processed /app/claude-content-engine-skill/.content_engine/memory && \
     chown -R app:app /app
 USER app

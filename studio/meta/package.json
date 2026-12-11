@@ -12,5 +12,8 @@
   },
   "dependencies": {
     "@vercel/blob": "2.9.0"
+  },
+  "overrides": {
+    "cross-spawn": ">=7.1.1"
   }
 }
