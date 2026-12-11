@@ -1147,6 +1147,67 @@ class InspirationUpdateRequest(BaseModel):
     apply_to_future: bool | None = None
 
 
+class CampaignKitResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    project_id: UUID
+    article_slug: str = ""
+    article_url: str = ""
+    article_status: str = "DRAFT"
+    article_payload: dict[str, Any] = Field(default_factory=dict)
+    linkedin_payload: dict[str, Any] = Field(default_factory=dict)
+    reels_payload: list[dict[str, Any]] = Field(default_factory=list)
+    carousel_payload: dict[str, Any] = Field(default_factory=dict)
+    email_payload: dict[str, Any] = Field(default_factory=dict)
+    stories_payload: list[dict[str, Any]] = Field(default_factory=list)
+    gmb_payload: dict[str, Any] = Field(default_factory=dict)
+    updated_at: datetime | None = None
+
+
+class CampaignKitUpdateRequest(BaseModel):
+    article_slug: str | None = None
+    article_url: str | None = None
+    article_status: str | None = None
+    article_payload: dict[str, Any] | None = None
+    linkedin_payload: dict[str, Any] | None = None
+    reels_payload: list[dict[str, Any]] | None = None
+    carousel_payload: dict[str, Any] | None = None
+    email_payload: dict[str, Any] | None = None
+    stories_payload: list[dict[str, Any]] | None = None
+    gmb_payload: dict[str, Any] | None = None
+
+
+class CampaignStepGenerateRequest(BaseModel):
+    step: Literal["article", "linkedin", "reels", "carousel", "email", "stories", "gmb"]
+    instructions: str = ""
+    reel_count: int = Field(default=3, ge=2, le=3)
+    story_count: int = Field(default=4, ge=3, le=5)
+    slide_count: int = Field(default=7, ge=5, le=10)
+
+
+class PublishBlogWebRequest(BaseModel):
+    mode_override: str | None = None
+    commit_message: str | None = None
+
+
+class PublishBlogWebResponse(BaseModel):
+    published: bool
+    provider: str
+    article_url: str
+    file_path: str | None = None
+    message: str
+
+
+class SendEmailCampaignRequest(BaseModel):
+    send_now: bool = False
+    test_email: str | None = None
+
+
+class PublishGmbPostRequest(BaseModel):
+    cta_type: str = "LEARN_MORE"
+
+
 
 
 

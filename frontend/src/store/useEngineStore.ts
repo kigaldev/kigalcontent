@@ -11,6 +11,7 @@ import type {
 
 export type ActiveStudioTab =
   | "pipeline"
+  | "campaign-wizard"
   | "script-studio"
   | "mobile-simulator"
   | "publishing-hitl"
@@ -28,7 +29,8 @@ export type PublishingSubTab =
 export type ConnectionsSubTab =
   | "llm-minipc"
   | "social-apis"
-  | "visual-ai";
+  | "visual-ai"
+  | "web-email-gmb";
 
 interface EngineState {
   activeTab: ActiveStudioTab;

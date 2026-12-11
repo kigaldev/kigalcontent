@@ -141,6 +141,11 @@ class ContentProject(Base):
     scripts: Mapped[list[Script]] = relationship(back_populates="project", cascade="all, delete-orphan")
     video_assets: Mapped[list[VideoAsset]] = relationship(back_populates="project", cascade="all, delete-orphan")
     social_posts: Mapped[list[SocialPost]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    campaign_kit: Mapped[CampaignKit | None] = relationship(
+        back_populates="project",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
 
 
 class Script(Base):
@@ -365,3 +370,29 @@ class InspirationReference(Base):
     ai_breakdown: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     apply_to_future: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class CampaignKit(Base):
+    __tablename__ = "campaign_kits"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("content_projects.id", ondelete="CASCADE"),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    article_slug: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    article_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    article_status: Mapped[str] = mapped_column(String(40), nullable=False, default="DRAFT")
+    article_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    linkedin_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    reels_payload: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    carousel_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    email_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    stories_payload: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    gmb_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+    project: Mapped[ContentProject] = relationship(back_populates="campaign_kit")

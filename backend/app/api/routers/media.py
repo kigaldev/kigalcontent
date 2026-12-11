@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -245,3 +246,59 @@ async def import_video_from_google_drive(
             status_code=500,
             detail=f"Fallo en la importación y procesamiento de video desde Google Drive: {sanitize_upstream_error(exc)}",
         ) from exc
+
+
+_ALLOWED_VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
+_MAX_RAW_VIDEO_BYTES = 500 * 1024 * 1024
+
+
+@router.post("/media/upload-raw")
+async def upload_raw_video_endpoint(
+    project_id: str = Form(...),
+    reel_id: str = Form(default="reel-1"),
+    file: UploadFile = File(...),
+) -> dict[str, Any]:
+    """Upload a raw recorded video directly into workspace/raw for FFmpeg/Whisper editing."""
+    try:
+        parsed_pid = uuid.UUID(project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="project_id inválido.") from exc
+
+    orig_name = Path(file.filename or "video.mp4").name
+    ext = Path(orig_name).suffix.lower()
+    if ext not in _ALLOWED_VIDEO_EXTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Formato no permitido ({ext or 'desconocido'}). Usa MP4, MOV, WEBM o MKV.",
+        )
+
+    settings = get_settings()
+    raw_dir = (settings.media_workspace_dir / "raw").resolve()
+    raw_dir.mkdir(parents=True, exist_ok=True)
+
+    safe_reel = re.sub(r"[^a-zA-Z0-9_-]", "", reel_id)[:24] or "reel-1"
+    dest_name = f"{parsed_pid.hex[:8]}_{safe_reel}_{uuid.uuid4().hex[:6]}{ext}"
+    dest_path = ensure_path_within(raw_dir / dest_name, raw_dir)
+
+    total = 0
+    chunk_size = 1024 * 1024
+    try:
+        with dest_path.open("wb") as out:
+            while True:
+                chunk = await file.read(chunk_size)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _MAX_RAW_VIDEO_BYTES:
+                    out.close()
+                    dest_path.unlink(missing_ok=True)
+                    raise HTTPException(status_code=413, detail="El vídeo supera el límite de 500 MB.")
+                out.write(chunk)
+    finally:
+        await file.close()
+
+    return {
+        "raw_media_url": str(dest_path),
+        "filename": dest_name,
+        "size_bytes": total,
+    }

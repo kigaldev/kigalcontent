@@ -699,3 +699,135 @@ export interface ZImageStatusResponse {
   recent_outputs: string[];
   message: string;
 }
+
+export type CampaignStepId =
+  | "article"
+  | "linkedin"
+  | "reels"
+  | "carousel"
+  | "email"
+  | "stories"
+  | "gmb";
+
+export interface BlogArticlePayload {
+  title?: string;
+  seo_title?: string;
+  slug?: string;
+  description?: string;
+  answer_first?: string;
+  keyword?: string;
+  date?: string;
+  servicio_relacionado?: string;
+  caso_relacionado?: string;
+  body_markdown?: string;
+  faq_items?: Array<{ question: string; answer: string }>;
+  cover_image_prompt?: string;
+  cover_image_url?: string;
+  seo_score?: {
+    score: number;
+    word_count: number;
+    answer_words: number;
+    h2_count: number;
+    faq_count: number;
+    checks: Record<string, boolean>;
+  };
+}
+
+export interface LinkedInAdaptPayload {
+  hook?: string;
+  post_body?: string;
+  first_comment?: string;
+  include_link_in_body?: boolean;
+  article_url?: string;
+  hashtags?: string[];
+}
+
+export interface ReelBlockItem {
+  block_id: string;
+  section_label: string;
+  timecode: string;
+  audio_voiceover: string;
+  on_screen_text: string;
+  visual_direction: string;
+}
+
+export interface ReelItemPayload {
+  reel_id: string;
+  angle_title: string;
+  hook_0_3s: string;
+  duration_target_sec: number;
+  blocks: ReelBlockItem[];
+  instagram_caption: string;
+  tiktok_caption: string;
+  youtube_shorts_title: string;
+  youtube_shorts_description: string;
+  raw_media_url?: string;
+  master_media_url?: string;
+  qc_status?: string;
+  measured_lufs?: number | null;
+  silences_trimmed?: number | null;
+}
+
+export interface CarouselSlidePayload {
+  slide_number: number;
+  role: string;
+  headline: string;
+  body: string;
+}
+
+export interface CarouselPayload {
+  slides?: CarouselSlidePayload[];
+  caption?: string;
+  hashtags?: string[];
+  article_url?: string;
+  rendered_slide_urls?: string[];
+}
+
+export interface EmailNewsletterPayload {
+  subject_options?: string[];
+  selected_subject?: string;
+  preview_text?: string;
+  body_markdown?: string;
+  cta_label?: string;
+  cta_url?: string;
+  html_preview?: string;
+  send_status?: string;
+  campaign_id?: string | null;
+}
+
+export interface InstagramStoryPayload {
+  story_number: number;
+  story_type: "POLL" | "VALUE" | "CTA_LINK" | string;
+  headline: string;
+  on_screen_text: string;
+  visual_hint: string;
+  poll_question?: string;
+  poll_options?: string[];
+  link_sticker_label?: string;
+  link_url?: string;
+}
+
+export interface GmbPostPayload {
+  summary_text?: string;
+  cta_type?: string;
+  article_url?: string;
+  char_count?: number;
+  word_count?: number;
+  published?: boolean;
+}
+
+export interface CampaignKit {
+  id: string;
+  project_id: string;
+  article_slug: string;
+  article_url: string;
+  article_status: "DRAFT" | "PUBLISHED" | string;
+  article_payload: BlogArticlePayload;
+  linkedin_payload: LinkedInAdaptPayload;
+  reels_payload: ReelItemPayload[];
+  carousel_payload: CarouselPayload;
+  email_payload: EmailNewsletterPayload;
+  stories_payload: InstagramStoryPayload[];
+  gmb_payload: GmbPostPayload;
+  updated_at?: string | null;
+}

@@ -15,6 +15,7 @@ from app.api.deps import (
 from app.api.routers import (
     ads,
     analytics,
+    campaign_kit,
     creator_profile,
     health_mcp,
     ideas,
@@ -55,6 +56,7 @@ for _subrouter in (
     ads.router,
     publishing.router,
     inspiration.router,
+    campaign_kit.router,
 ):
     router.include_router(_subrouter)
 

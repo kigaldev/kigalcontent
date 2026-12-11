@@ -57,6 +57,13 @@ const ScriptStudioView = dynamic(
   () => import("@/components/ScriptStudioView").then((m) => m.ScriptStudioView),
   { ssr: false, loading: () => <TabGlassSkeleton /> }
 );
+const CampaignWizardView = dynamic(
+  () =>
+    import("@/components/campaign-wizard/CampaignWizardView").then(
+      (m) => m.CampaignWizardView
+    ),
+  { ssr: false, loading: () => <TabGlassSkeleton /> }
+);
 const MobileSafeZoneSimulator = dynamic(
   () => import("@/components/MobileSafeZoneSimulator").then((m) => m.MobileSafeZoneSimulator),
   { ssr: false, loading: () => <TabGlassSkeleton /> }
@@ -115,6 +122,12 @@ const TOOL_META: Record<ActiveStudioTab, ToolMeta> = {
     title: "Tablero de Contenido",
     description: "Organiza tus ideas por fase de producción y prioriza con IA.",
     icon: KanbanSquare,
+  },
+  "campaign-wizard": {
+    title: "Fábrica de Contenido (7 Pasos)",
+    description:
+      "Crea el artículo SEO/GEO/AEO de tu web y transfórmalo paso a paso en LinkedIn, Reels, Carrusel, Email, Stories y Google My Business.",
+    icon: Sparkles,
   },
   "script-studio": {
     title: "Taller de Guiones y Copy",
@@ -191,6 +204,15 @@ const CONNECTIONS_SECTIONS: Array<{
       "border-2 border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-100 shadow-[0_0_20px_rgba(217,70,239,0.28)]",
     idleClass:
       "border border-fuchsia-500/25 bg-fuchsia-950/25 text-fuchsia-300/80 hover:border-fuchsia-400/50 hover:text-white",
+  },
+  {
+    id: "web-email-gmb",
+    label: "Web, Email y Google",
+    icon: Plug,
+    activeClass:
+      "border-2 border-amber-400 bg-amber-500/20 text-amber-100 shadow-[0_0_20px_rgba(245,158,11,0.28)]",
+    idleClass:
+      "border border-amber-500/25 bg-amber-950/25 text-amber-300/80 hover:border-amber-400/50 hover:text-white",
   },
 ];
 
@@ -668,6 +690,11 @@ export default function KigalContentStudioPage() {
             <KanbanPipelineBoard
               onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
               openCreateFormSignal={createIdeaSignal}
+            />
+          )}
+          {activeTab === "campaign-wizard" && (
+            <CampaignWizardView
+              onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
             />
           )}
           {activeTab === "script-studio" && (

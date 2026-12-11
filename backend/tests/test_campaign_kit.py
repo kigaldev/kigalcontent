@@ -1,0 +1,232 @@
+"""Tests for 7-Step Blog-First Omnichannel Campaign Kit, Blog Publisher, Brevo, GMB, and raw video upload."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+_TEST_DB = Path(tempfile.gettempdir()) / "ace_test_suite.db"
+os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{_TEST_DB.as_posix()}")
+os.environ.setdefault("OLLAMA_BASE_URL", "http://127.0.0.1:19999")
+
+from app.main import app  # noqa: E402
+from app.services.web_blog_publisher import build_kigaldev_markdown  # noqa: E402
+
+
+def _create_sample_project(client: TestClient) -> tuple[str, str]:
+    resp = client.post(
+        "/api/v1/projects",
+        json={
+            "working_title": "Cómo automatizar el onboarding de clientes",
+            "target_duration": "STANDARD_SHORT",
+            "conversion_goal": "EMAIL_LEAD_CAPTURE",
+            "tam_classification": "CORE_80",
+            "impact": 9.0,
+            "confidence": 8.5,
+            "ease": 8.5,
+            "target_platforms": ["LinkedIn", "Instagram", "TikTok", "YouTube"],
+            "auto_generate_script": False,
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    data = resp.json()
+    return data["id"], data["asset_code"]
+
+
+def test_seven_step_campaign_kit_generation_and_constraints() -> None:
+    with TestClient(app) as client:
+        pid, _ = _create_sample_project(client)
+        try:
+            # 1. Auto-created campaign kit
+            get_res = client.get(f"/api/v1/projects/{pid}/campaign-kit")
+            assert get_res.status_code == 200
+            kit = get_res.json()
+            assert kit["article_slug"] == "como-automatizar-el-onboarding-de-clientes"
+
+            # 2. Generate all 7 steps sequentially (deterministic fallback when Ollama offline)
+            for step in ("article", "linkedin", "reels", "carousel", "email", "stories", "gmb"):
+                gen = client.post(
+                    f"/api/v1/projects/{pid}/campaign-kit/generate",
+                    json={"step": step, "reel_count": 3, "story_count": 4, "slide_count": 7},
+                )
+                assert gen.status_code == 200, f"Step {step} failed: {gen.text}"
+
+            final_kit = client.get(f"/api/v1/projects/{pid}/campaign-kit").json()
+            article_url = final_kit["article_url"]
+
+            # Step 1: Article + kigaldevWeb YAML formatting
+            art = final_kit["article_payload"]
+            assert art["seo_score"]["score"] > 0
+            md = build_kigaldev_markdown(art)
+            assert "seoTitle:" in md
+            assert "answerFirst:" in md
+            assert "servicioRelacionado:" in md
+
+            # Step 2: LinkedIn includes link to blog article
+            li = final_kit["linkedin_payload"]
+            assert article_url in li["post_body"]
+
+            # Step 3: 3 Reels with 2-column blocks
+            reels = final_kit["reels_payload"]
+            assert len(reels) == 3
+            assert all(len(r["blocks"]) >= 3 for r in reels)
+
+            # Step 4: Instagram Carousel (7 slides)
+            car = final_kit["carousel_payload"]
+            assert len(car["slides"]) == 7
+
+            # Step 5: Email newsletter with subjects, HTML and CTA URL
+            em = final_kit["email_payload"]
+            assert len(em["subject_options"]) == 3
+            assert em["cta_url"] == article_url
+            assert article_url in em["html_preview"]
+
+            # Step 6: Stories start with POLL and end with CTA_LINK
+            stories = final_kit["stories_payload"]
+            assert 3 <= len(stories) <= 5
+            assert stories[0]["story_type"] == "POLL"
+            assert len(stories[0]["poll_options"]) >= 2
+            assert stories[-1]["story_type"] == "CTA_LINK"
+            assert stories[-1]["link_url"] == article_url
+
+            # Step 7: GMB <= 1500 chars & < 1500 words + link
+            gmb = final_kit["gmb_payload"]
+            assert len(gmb["summary_text"]) <= 1500
+            assert gmb["word_count"] < 1500
+            assert article_url in gmb["summary_text"]
+
+            # Sync LinkedIn & Carousel into SocialPost
+            sync_li = client.post(
+                f"/api/v1/projects/{pid}/campaign-kit/sync-social",
+                json={"step": "linkedin"},
+            )
+            assert sync_li.status_code == 200
+            assert sync_li.json()["synced_count"] == 1
+        finally:
+            client.delete(f"/api/v1/projects/{pid}")
+
+
+def test_blog_publish_brevo_gmb_connectors_and_raw_upload() -> None:
+    calls: list[tuple[str, str]] = []
+
+    async def fake_get(self, url, **kwargs):
+        calls.append(("GET", str(url)))
+        return httpx.Response(404, request=httpx.Request("GET", url))
+
+    async def fake_put(self, url, **kwargs):
+        calls.append(("PUT", str(url)))
+        return httpx.Response(201, json={"content": {"path": "ok"}}, request=httpx.Request("PUT", url))
+
+    async def fake_post(self, url, **kwargs):
+        calls.append(("POST", str(url)))
+        u = str(url)
+        if "emailCampaigns" in u and "sendNow" not in u:
+            return httpx.Response(201, json={"id": 42}, request=httpx.Request("POST", url))
+        return httpx.Response(200, json={"ok": True}, request=httpx.Request("POST", url))
+
+    with TestClient(app) as client:
+        pid, _ = _create_sample_project(client)
+        try:
+            # Generate article, email, and gmb
+            for st in ("article", "linkedin", "email", "stories", "gmb"):
+                assert (
+                    client.post(f"/api/v1/projects/{pid}/campaign-kit/generate", json={"step": st}).status_code
+                    == 200
+                )
+
+            # Save website_blog, email_brevo, and google_business credentials
+            assert (
+                client.put(
+                    "/api/v1/social/credentials",
+                    json={
+                        "channel": "website_blog",
+                        "access_token": "ghp_test_token_123456",
+                        "person_urn": "github_markdown|kigaldev/kigaldevWeb|main|content/blog",
+                        "account_name": "https://kigaldev.com/recursos",
+                    },
+                ).status_code
+                == 200
+            )
+            assert (
+                client.put(
+                    "/api/v1/social/credentials",
+                    json={
+                        "channel": "email_brevo",
+                        "access_token": "xkeysib-test-123",
+                        "person_urn": "3|hola@kigaldev.com",
+                        "account_name": "Kike Gallego",
+                    },
+                ).status_code
+                == 200
+            )
+            assert (
+                client.put(
+                    "/api/v1/social/credentials",
+                    json={
+                        "channel": "google_business",
+                        "access_token": "gmb-secret-token",
+                        "person_urn": "https://n8n.example.com/webhook/gmb-post",
+                        "account_name": "Kigaldev",
+                    },
+                ).status_code
+                == 200
+            )
+
+            # Reserved slug protection
+            upd = client.put(
+                f"/api/v1/projects/{pid}/campaign-kit",
+                json={"article_slug": "guia-claude-para-negocios"},
+            )
+            assert upd.status_code == 200
+            assert upd.json()["article_slug"] != "guia-claude-para-negocios"
+
+            with (
+                patch.object(httpx.AsyncClient, "get", new=fake_get),
+                patch.object(httpx.AsyncClient, "put", new=fake_put),
+                patch.object(httpx.AsyncClient, "post", new=fake_post),
+            ):
+                pub_blog = client.post(f"/api/v1/projects/{pid}/campaign-kit/publish-blog", json={})
+                assert pub_blog.status_code == 200, pub_blog.text
+                assert pub_blog.json()["published"] is True
+                assert "https://kigaldev.com/recursos/" in pub_blog.json()["article_url"]
+
+                send_em = client.post(
+                    f"/api/v1/projects/{pid}/campaign-kit/send-email",
+                    json={"send_now": False},
+                )
+                assert send_em.status_code == 200, send_em.text
+                assert send_em.json()["campaign_id"] == "42"
+
+                pub_gmb = client.post(
+                    f"/api/v1/projects/{pid}/campaign-kit/publish-gmb",
+                    json={"cta_type": "LEARN_MORE"},
+                )
+                assert pub_gmb.status_code == 200, pub_gmb.text
+                assert pub_gmb.json()["published"] is True
+
+            assert any(m == "PUT" and "api.github.com/repos/kigaldev/kigaldevWeb/contents/content/blog/" in u for m, u in calls)
+            assert any(m == "POST" and "api.brevo.com/v3/emailCampaigns" in u for m, u in calls)
+            assert any(m == "POST" and "n8n.example.com/webhook/gmb-post" in u for m, u in calls)
+
+            # Raw video upload security check: reject invalid extension, accept .mp4
+            bad_up = client.post(
+                "/api/v1/media/upload-raw",
+                data={"project_id": pid, "reel_id": "reel-1"},
+                files={"file": ("malware.exe", b"MZ...", "application/octet-stream")},
+            )
+            assert bad_up.status_code == 400
+
+            good_up = client.post(
+                "/api/v1/media/upload-raw",
+                data={"project_id": pid, "reel_id": "reel-1"},
+                files={"file": ("clip.mp4", b"\x00\x00\x00\x18ftypmp42", "video/mp4")},
+            )
+            assert good_up.status_code == 200, good_up.text
+            assert good_up.json()["filename"].endswith(".mp4")
+        finally:
+            client.delete(f"/api/v1/projects/{pid}")

@@ -31,6 +31,7 @@ interface StudioTopBarProps {
 
 const TOOL_LABELS: Record<ActiveStudioTab, string> = {
   pipeline: "Tablero Kanban",
+  "campaign-wizard": "Fábrica de Contenido (7 Pasos)",
   "script-studio": "Taller de Guiones y Copy",
   "mobile-simulator": "Estudio Video 9:16",
   "publishing-hitl": "Distribución y Publicación",

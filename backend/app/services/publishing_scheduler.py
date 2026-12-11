@@ -358,6 +358,9 @@ async def resolve_effective_social_credential(
         "anthropic_claude": (settings.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY") or "", ""),
         "canva": (os.environ.get("CANVA_ACCESS_TOKEN") or "", ""),
         "apify": (os.environ.get("APIFY_API_TOKEN") or "", ""),
+        "website_blog": (os.environ.get("WEBSITE_BLOG_TOKEN") or "", os.environ.get("WEBSITE_BLOG_TARGET") or ""),
+        "email_brevo": (os.environ.get("BREVO_API_KEY") or "", os.environ.get("BREVO_LIST_ID") or ""),
+        "google_business": (os.environ.get("GOOGLE_BUSINESS_TOKEN") or "", os.environ.get("GOOGLE_BUSINESS_TARGET") or ""),
     }
     env_token, env_urn = env_map.get(key, ("", ""))
 

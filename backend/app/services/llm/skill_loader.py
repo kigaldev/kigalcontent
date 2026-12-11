@@ -77,9 +77,14 @@ AGENT_DEFINITIONS: list[tuple[str, str, str]] = [
     ("publisher_distributor", "agents/publisher_distributor.md", "Estratega de Copycrafting y Pre-vuelo Social"),
     ("analytics_experimenter", "agents/analytics_experimenter.md", "Auditor RMT-A y Watch Time Share"),
     ("visual_prompt_director", "skills_pack/visual_prompt_director.md", "Director de Arte Visual, Carruseles y Prompts IA"),
+    ("blog_omnichannel_director", "skills_pack/blog_seo_omnichannel.md", "Director SEO/GEO/AEO y Fábrica Omnicanal 7 Pasos"),
 ]
 
 SKILL_PACK_MAP: dict[str, tuple[str, list[str]]] = {
+    "blog_omnichannel_director": (
+        "skills_pack/blog_seo_omnichannel.md",
+        ["seo-optimizer", "seo-fundamentals", "copywriting", "social-content", "humanizer"],
+    ),
     "researcher_strategist": (
         "skills_pack/ideation_radar_hooks.md",
         ["viral-hook-writer", "hooklab", "trend-spotter", "marketing-psychology"],

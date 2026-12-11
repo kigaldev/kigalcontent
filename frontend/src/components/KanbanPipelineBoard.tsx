@@ -21,6 +21,7 @@ import {
   PlaySquare,
   PlusCircle,
   Radio,
+  Rocket,
   Send,
   Sparkles,
   Target,
@@ -1378,6 +1379,20 @@ export function KanbanPipelineBoard({
 
                       <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/10">
                         <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedProjectId(proj.id);
+                              navigateToTool("campaign-wizard");
+                            }}
+                            className="text-[11px] font-bold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/35 transition"
+                            title="Abrir flujo guiado de 7 pasos (Blog → LinkedIn → Reels → Carrusel → Email → Stories → Google)"
+                          >
+                            <Rocket className="w-3 h-3" />
+                            <span>7 Pasos</span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={(e) => {

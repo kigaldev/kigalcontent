@@ -4,6 +4,8 @@ import type {
   AnalyticsOverview,
   AuditLogEntry,
   BestTimeHeatmapResponse,
+  CampaignKit,
+  CampaignStepId,
   ComposerPostCreateRequest,
   ContentProject,
   ContentFormat,
@@ -638,6 +640,7 @@ export const apiClient = {
     channel: string;
     access_token: string;
     person_urn?: string;
+    account_name?: string;
   }) =>
     requestJson<{
       saved: boolean;
@@ -874,4 +877,114 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  // --- 7-Step Blog-First Omnichannel Campaign Kit ---
+
+  getCampaignKit: (projectId: string) =>
+    requestJson<CampaignKit>(`/projects/${projectId}/campaign-kit`),
+
+  updateCampaignKit: (projectId: string, payload: Partial<CampaignKit>) =>
+    requestJson<CampaignKit>(`/projects/${projectId}/campaign-kit`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  generateCampaignStep: (
+    projectId: string,
+    payload: {
+      step: CampaignStepId;
+      instructions?: string;
+      reel_count?: number;
+      story_count?: number;
+      slide_count?: number;
+    }
+  ) =>
+    requestJson<{
+      kit: CampaignKit;
+      step: CampaignStepId;
+      engine: string;
+      used_ai_llm: boolean;
+    }>(`/projects/${projectId}/campaign-kit/generate`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  publishCampaignBlog: (
+    projectId: string,
+    payload?: { mode_override?: string; commit_message?: string }
+  ) =>
+    requestJson<{
+      published: boolean;
+      provider: string;
+      article_url: string;
+      file_path?: string | null;
+      message: string;
+    }>(`/projects/${projectId}/campaign-kit/publish-blog`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
+
+  sendCampaignEmail: (
+    projectId: string,
+    payload: { send_now: boolean; test_email?: string | null }
+  ) =>
+    requestJson<{
+      status: string;
+      provider: string;
+      campaign_id?: string | null;
+      message: string;
+    }>(`/projects/${projectId}/campaign-kit/send-email`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  publishCampaignGmb: (projectId: string, payload?: { cta_type?: string }) =>
+    requestJson<{
+      published: boolean;
+      provider: string;
+      message: string;
+    }>(`/projects/${projectId}/campaign-kit/publish-gmb`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
+
+  syncCampaignSocial: (
+    projectId: string,
+    payload: { step: "linkedin" | "reels" | "carousel"; reel_index?: number }
+  ) =>
+    requestJson<{ synced_count: number; posts: SocialPost[] }>(
+      `/projects/${projectId}/campaign-kit/sync-social`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  uploadRawVideo: async (projectId: string, reelId: string, file: File) => {
+    const base = getApiBaseUrl();
+    const form = new FormData();
+    form.append("project_id", projectId);
+    form.append("reel_id", reelId);
+    form.append("file", file);
+    const res = await fetch(`${base}/api/v1/media/upload-raw`, {
+      method: "POST",
+      body: form,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const err = await res.json();
+        msg = err.detail || msg;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return res.json() as Promise<{
+      raw_media_url: string;
+      filename: string;
+      size_bytes: number;
+    }>;
+  },
 };

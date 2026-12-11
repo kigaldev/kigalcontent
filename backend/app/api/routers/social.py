@@ -73,6 +73,9 @@ SUPPORTED_CREDENTIAL_CHANNELS = (
     "anthropic_claude",
     "canva",
     "apify",
+    "website_blog",
+    "email_brevo",
+    "google_business",
 )
 
 
@@ -585,6 +588,9 @@ async def list_social_credentials(db: AsyncSession = Depends(get_db)) -> dict[st
         "anthropic_claude": (settings.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY") or "", ""),
         "canva": (os.environ.get("CANVA_ACCESS_TOKEN") or "", ""),
         "apify": (os.environ.get("APIFY_API_TOKEN") or "", ""),
+        "website_blog": (os.environ.get("WEBSITE_BLOG_TOKEN") or "", os.environ.get("WEBSITE_BLOG_TARGET") or ""),
+        "email_brevo": (os.environ.get("BREVO_API_KEY") or "", os.environ.get("BREVO_LIST_ID") or ""),
+        "google_business": (os.environ.get("GOOGLE_BUSINESS_TOKEN") or "", os.environ.get("GOOGLE_BUSINESS_TARGET") or ""),
     }
 
     result: dict[str, Any] = {}
@@ -677,6 +683,7 @@ async def save_social_credential(
 
     token = str(payload.get("access_token") or "").strip()
     person_urn = str(payload.get("person_urn") or "").strip() or None
+    account_name = str(payload.get("account_name") or "").strip() or None
 
     existing = (
         await db.execute(select(SocialCredential).where(SocialCredential.channel == ch))
@@ -694,6 +701,7 @@ async def save_social_credential(
         ch,
         access_token=token_arg,
         person_urn=person_urn,
+        account_name=account_name,
     )
 
     await db.commit()

@@ -26,6 +26,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { AstryxBadge, AstryxButton } from "@/components/ui/AstryxPrimitives";
+import { WebEmailGmbSettingsSection } from "@/components/WebEmailGmbSettingsSection";
 import { apiClient } from "@/lib/api";
 import { useEngineStore } from "@/store/useEngineStore";
 import type { LinkedInAdLibraryStatusResponse, ZImageStatusResponse } from "@/types/engine";
@@ -2034,6 +2035,14 @@ export const SocialCredentialsSettings: React.FC = () => {
             })}
           </div>
         </section>
+      )}
+
+      {connectionsSubTab === "web-email-gmb" && (
+        <WebEmailGmbSettingsSection
+          serverCreds={serverCreds}
+          onSaved={loadSocialCredentials}
+          onToast={(type, text) => useEngineStore.getState().showToast(type, text)}
+        />
       )}
     </div>
   );

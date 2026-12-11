@@ -172,6 +172,15 @@ export function StudioNavigationDrawer({
         label: "Creación de Contenido",
         items: [
           {
+            id: "campaign-wizard",
+            title: "Fábrica 7 Pasos (Blog → Redes)",
+            description: "Artículo web, LinkedIn, 3 Reels, Carrusel, Email, Stories y Google",
+            icon: Sparkles,
+            tab: "campaign-wizard",
+            badge: "7 PASOS",
+            badgeTone: "cyan",
+          },
+          {
             id: "script-studio",
             title: "Taller de Guiones y Copy",
             description: "Guión maestro, ganchos, teleprompter y redes",

@@ -1,0 +1,488 @@
+"""7-Step Blog-First Omnichannel Campaign Kit Router."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_creator_profile_row_or_default, record_audit
+from app.api.serializers import serialize_social_post
+from app.db.session import get_db
+from app.models.entities import CampaignKit, ContentProject, SocialPost
+from app.schemas.contracts import (
+    CampaignKitResponse,
+    CampaignKitUpdateRequest,
+    CampaignStepGenerateRequest,
+    PublishBlogWebRequest,
+    PublishBlogWebResponse,
+    PublishGmbPostRequest,
+    SendEmailCampaignRequest,
+)
+from app.services.email_gmb_connectors import publish_gmb_update, send_brevo_email_campaign
+from app.services.llm.campaign_kit_generator import (
+    generate_campaign_step_task,
+    render_email_html,
+    slugify_blog,
+)
+from app.services.publishing_scheduler import resolve_effective_social_credential
+from app.services.skill_llm_router import get_llm_router
+from app.services.web_blog_publisher import parse_website_blog_config, publish_blog_article
+
+router = APIRouter()
+
+
+async def _get_or_create_kit(project_id: uuid.UUID, db: AsyncSession) -> tuple[ContentProject, CampaignKit]:
+    project = (
+        await db.execute(select(ContentProject).where(ContentProject.id == project_id))
+    ).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    kit = (
+        await db.execute(select(CampaignKit).where(CampaignKit.project_id == project.id))
+    ).scalar_one_or_none()
+    if kit is None:
+        slug = slugify_blog(project.working_title)
+        _, urn, _, acc_name = await resolve_effective_social_credential(db, "website_blog")
+        cfg = parse_website_blog_config(urn, acc_name)
+        kit = CampaignKit(
+            project_id=project.id,
+            article_slug=slug,
+            article_url=f"{cfg['public_base']}/{slug}",
+            article_status="DRAFT",
+        )
+        db.add(kit)
+        await db.commit()
+        await db.refresh(kit)
+    return project, kit
+
+
+def _propagate_article_url(kit: CampaignKit, url: str) -> None:
+    if not url:
+        return
+    if kit.linkedin_payload:
+        li = dict(kit.linkedin_payload)
+        old_url = str(li.get("article_url") or "")
+        body = str(li.get("post_body") or "")
+        if old_url and old_url in body:
+            body = body.replace(old_url, url)
+        elif li.get("include_link_in_body", True) and url not in body:
+            body = f"{body}\n\n🔗 Lee el artículo completo aquí: {url}".strip()
+        li["article_url"] = url
+        li["post_body"] = body
+        if not li.get("first_comment") or (old_url and old_url in str(li["first_comment"])):
+            li["first_comment"] = f"📌 Enlace directo al artículo completo: {url}"
+        kit.linkedin_payload = li
+
+    if kit.email_payload:
+        em = dict(kit.email_payload)
+        em["cta_url"] = url
+        em["html_preview"] = render_email_html(
+            subject=str(em.get("selected_subject") or "Nuevo artículo"),
+            preview_text=str(em.get("preview_text") or ""),
+            body_markdown=str(em.get("body_markdown") or ""),
+            cta_label=str(em.get("cta_label") or "Leer el artículo completo →"),
+            article_url=url,
+        )
+        kit.email_payload = em
+
+    if kit.stories_payload:
+        stories = [dict(s) for s in kit.stories_payload if isinstance(s, dict)]
+        if stories:
+            stories[-1]["story_type"] = "CTA_LINK"
+            stories[-1]["link_url"] = url
+            if not stories[-1].get("link_sticker_label"):
+                stories[-1]["link_sticker_label"] = "Leer artículo completo"
+            kit.stories_payload = stories
+
+    if kit.gmb_payload:
+        gmb = dict(kit.gmb_payload)
+        old_url = str(gmb.get("article_url") or "")
+        summary = str(gmb.get("summary_text") or "")
+        if old_url and old_url in summary:
+            summary = summary.replace(old_url, url)
+        gmb["article_url"] = url
+        gmb["summary_text"] = summary[:1500]
+        gmb["char_count"] = len(gmb["summary_text"])
+        gmb["word_count"] = len(gmb["summary_text"].split())
+        kit.gmb_payload = gmb
+
+
+@router.get("/projects/{project_id}/campaign-kit", response_model=CampaignKitResponse)
+async def get_campaign_kit(
+    project_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> CampaignKitResponse:
+    _, kit = await _get_or_create_kit(project_id, db)
+    return CampaignKitResponse.model_validate(kit)
+
+
+@router.put("/projects/{project_id}/campaign-kit", response_model=CampaignKitResponse)
+async def update_campaign_kit(
+    project_id: uuid.UUID,
+    body: CampaignKitUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+) -> CampaignKitResponse:
+    _, kit = await _get_or_create_kit(project_id, db)
+    if body.article_slug is not None:
+        kit.article_slug = slugify_blog(body.article_slug)
+    if body.article_url is not None:
+        kit.article_url = body.article_url.strip()
+    if body.article_status is not None:
+        kit.article_status = body.article_status.strip().upper()
+    if body.article_payload is not None:
+        kit.article_payload = body.article_payload
+    if body.linkedin_payload is not None:
+        kit.linkedin_payload = body.linkedin_payload
+    if body.reels_payload is not None:
+        kit.reels_payload = body.reels_payload
+    if body.carousel_payload is not None:
+        kit.carousel_payload = body.carousel_payload
+    if body.email_payload is not None:
+        em = dict(body.email_payload)
+        em["html_preview"] = render_email_html(
+            subject=str(em.get("selected_subject") or "Nuevo artículo"),
+            preview_text=str(em.get("preview_text") or ""),
+            body_markdown=str(em.get("body_markdown") or ""),
+            cta_label=str(em.get("cta_label") or "Leer el artículo completo →"),
+            article_url=str(em.get("cta_url") or kit.article_url or "https://kigaldev.com/recursos"),
+        )
+        kit.email_payload = em
+    if body.stories_payload is not None:
+        kit.stories_payload = body.stories_payload
+    if body.gmb_payload is not None:
+        gmb = dict(body.gmb_payload)
+        summary = str(gmb.get("summary_text") or "")[:1500]
+        gmb["summary_text"] = summary
+        gmb["char_count"] = len(summary)
+        gmb["word_count"] = len(summary.split())
+        kit.gmb_payload = gmb
+
+    await db.commit()
+    await db.refresh(kit)
+    return CampaignKitResponse.model_validate(kit)
+
+
+@router.post("/projects/{project_id}/campaign-kit/generate")
+async def generate_campaign_kit_step(
+    project_id: uuid.UUID,
+    body: CampaignStepGenerateRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    project, kit = await _get_or_create_kit(project_id, db)
+    llm_router = get_llm_router()
+    await llm_router.sync_from_db(db)
+    _, profile_dict = await get_creator_profile_row_or_default(db)
+
+    generated, provider_used, used_ai = await generate_campaign_step_task(
+        llm_router,
+        step=body.step,
+        working_title=project.working_title,
+        context_notes=project.context_notes or "",
+        article_payload=kit.article_payload,
+        article_url=kit.article_url,
+        creator_profile=profile_dict,
+        instructions=body.instructions,
+        reel_count=body.reel_count,
+        story_count=body.story_count,
+        slide_count=body.slide_count,
+    )
+
+    if body.step == "article":
+        kit.article_payload = generated
+        new_slug = slugify_blog(str(generated.get("slug") or kit.article_slug or project.working_title))
+        kit.article_slug = new_slug
+        if kit.article_status != "PUBLISHED":
+            _, urn, _, acc_name = await resolve_effective_social_credential(db, "website_blog")
+            cfg = parse_website_blog_config(urn, acc_name)
+            kit.article_url = f"{cfg['public_base']}/{new_slug}"
+            _propagate_article_url(kit, kit.article_url)
+    elif body.step == "linkedin":
+        kit.linkedin_payload = generated
+    elif body.step == "reels":
+        kit.reels_payload = generated
+    elif body.step == "carousel":
+        kit.carousel_payload = generated
+    elif body.step == "email":
+        kit.email_payload = generated
+    elif body.step == "stories":
+        kit.stories_payload = generated
+    elif body.step == "gmb":
+        kit.gmb_payload = generated
+
+    await db.commit()
+    await db.refresh(kit)
+    return {
+        "kit": CampaignKitResponse.model_validate(kit).model_dump(mode="json"),
+        "step": body.step,
+        "engine": provider_used,
+        "used_ai_llm": used_ai,
+    }
+
+
+@router.post("/projects/{project_id}/campaign-kit/publish-blog", response_model=PublishBlogWebResponse)
+async def publish_campaign_blog_endpoint(
+    project_id: uuid.UUID,
+    body: PublishBlogWebRequest,
+    db: AsyncSession = Depends(get_db),
+) -> PublishBlogWebResponse:
+    project, kit = await _get_or_create_kit(project_id, db)
+    if not kit.article_payload or not str(kit.article_payload.get("body_markdown") or "").strip():
+        raise HTTPException(status_code=400, detail="Primero redacta el artículo del blog antes de publicarlo.")
+
+    token, urn, _, acc_name = await resolve_effective_social_credential(db, "website_blog")
+    try:
+        res = await publish_blog_article(
+            slug=kit.article_slug or slugify_blog(project.working_title),
+            article=kit.article_payload,
+            credential_token=token,
+            credential_urn=urn,
+            credential_account_name=acc_name,
+            mode_override=body.mode_override,
+            commit_message=body.commit_message,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    kit.article_status = "PUBLISHED"
+    kit.article_url = str(res["article_url"])
+    _propagate_article_url(kit, kit.article_url)
+
+    await record_audit(
+        db=db,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        action_type="CAMPAIGN_BLOG_PUBLISHED",
+        agent_or_user_id="WebBlogPublisher",
+        security_tier=2,
+        operation_status="SUCCESS",
+        payload={"article_url": kit.article_url, "provider": res["provider"]},
+    )
+    await db.commit()
+    return PublishBlogWebResponse(**res)
+
+
+@router.post("/projects/{project_id}/campaign-kit/send-email")
+async def send_campaign_email_endpoint(
+    project_id: uuid.UUID,
+    body: SendEmailCampaignRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    project, kit = await _get_or_create_kit(project_id, db)
+    em = kit.email_payload or {}
+    subject = str(em.get("selected_subject") or project.working_title).strip()
+    preview = str(em.get("preview_text") or "").strip()
+    body_md = str(em.get("body_markdown") or "").strip()
+    if not body_md:
+        raise HTTPException(status_code=400, detail="Primero genera el email resumen del artículo en el Paso 5.")
+
+    cta_url = str(em.get("cta_url") or kit.article_url or "https://kigaldev.com/recursos")
+    html_content = str(
+        em.get("html_preview")
+        or render_email_html(
+            subject=subject,
+            preview_text=preview,
+            body_markdown=body_md,
+            cta_label=str(em.get("cta_label") or "Leer el artículo completo →"),
+            article_url=cta_url,
+        )
+    )
+    token, urn, _, acc_name = await resolve_effective_social_credential(db, "email_brevo")
+    try:
+        res = await send_brevo_email_campaign(
+            api_key=token,
+            person_urn=urn,
+            account_name=acc_name,
+            subject=subject,
+            preview_text=preview,
+            html_content=html_content,
+            article_url=cta_url,
+            send_now=body.send_now,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    updated_em = dict(em)
+    updated_em["send_status"] = res["status"]
+    updated_em["campaign_id"] = res.get("campaign_id")
+    kit.email_payload = updated_em
+
+    await record_audit(
+        db=db,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        action_type="CAMPAIGN_EMAIL_DISPATCH",
+        agent_or_user_id="BrevoConnector",
+        security_tier=2,
+        operation_status="SUCCESS",
+        payload={"status": res["status"], "provider": res["provider"]},
+    )
+    await db.commit()
+    return res
+
+
+@router.post("/projects/{project_id}/campaign-kit/publish-gmb")
+async def publish_campaign_gmb_endpoint(
+    project_id: uuid.UUID,
+    body: PublishGmbPostRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    project, kit = await _get_or_create_kit(project_id, db)
+    gmb = kit.gmb_payload or {}
+    summary = str(gmb.get("summary_text") or "").strip()
+    if not summary:
+        raise HTTPException(status_code=400, detail="Primero genera el texto de Google My Business en el Paso 7.")
+
+    article_url = str(gmb.get("article_url") or kit.article_url or "https://kigaldev.com/recursos")
+    token, urn, _, acc_name = await resolve_effective_social_credential(db, "google_business")
+    try:
+        res = await publish_gmb_update(
+            token=token,
+            person_urn=urn,
+            account_name=acc_name,
+            summary_text=summary,
+            article_url=article_url,
+            cta_type=body.cta_type or str(gmb.get("cta_type") or "LEARN_MORE"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    updated_gmb = dict(gmb)
+    updated_gmb["published"] = True
+    kit.gmb_payload = updated_gmb
+    await record_audit(
+        db=db,
+        workspace_id=project.workspace_id,
+        project_id=project.id,
+        action_type="CAMPAIGN_GMB_PUBLISHED",
+        agent_or_user_id="GoogleBusinessConnector",
+        security_tier=2,
+        operation_status="SUCCESS",
+        payload={"provider": res["provider"], "article_url": article_url},
+    )
+    await db.commit()
+    return res
+
+
+@router.post("/projects/{project_id}/campaign-kit/sync-social")
+async def sync_campaign_social_drafts(
+    project_id: uuid.UUID,
+    payload: dict[str, Any],
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Upsert LinkedIn, Reels or IG Carousel from CampaignKit into SocialPost so they appear in the Planner."""
+    project, kit = await _get_or_create_kit(project_id, db)
+    source_step = str(payload.get("step") or "linkedin")
+    posts_rows = (
+        await db.execute(select(SocialPost).where(SocialPost.project_id == project.id))
+    ).scalars().all()
+    by_channel = {p.channel: p for p in posts_rows}
+
+    updated_posts: list[SocialPost] = []
+
+    if source_step == "linkedin" and kit.linkedin_payload:
+        li = kit.linkedin_payload
+        hook = str(li.get("hook") or project.working_title).strip()
+        body_txt = str(li.get("post_body") or "").strip()
+        first_c = str(li.get("first_comment") or "").strip()
+        tags = li.get("hashtags") if isinstance(li.get("hashtags"), list) else []
+        post = by_channel.get("LinkedIn")
+        if post is None:
+            post = SocialPost(
+                project_id=project.id,
+                channel="LinkedIn",
+                title=hook[:255],
+                post_body=body_txt,
+                first_comment=first_c,
+                hashtags=tags,
+                metadata_payload={"article_url": kit.article_url, "source": "campaign_kit"},
+            )
+            db.add(post)
+        else:
+            post.title = hook[:255]
+            post.post_body = body_txt
+            post.first_comment = first_c
+            post.hashtags = tags
+            post.metadata_payload = {**(post.metadata_payload or {}), "article_url": kit.article_url}
+        updated_posts.append(post)
+
+    elif source_step == "carousel" and kit.carousel_payload:
+        car = kit.carousel_payload
+        caption = str(car.get("caption") or project.working_title).strip()
+        tags = car.get("hashtags") if isinstance(car.get("hashtags"), list) else []
+        slide_urls = car.get("rendered_slide_urls") if isinstance(car.get("rendered_slide_urls"), list) else []
+        post = by_channel.get("Instagram")
+        meta = {
+            "media_type": "CAROUSEL" if len(slide_urls) >= 2 else "IMAGE",
+            "carousel_slides": car.get("slides") or [],
+            "carousel_urls": slide_urls,
+            "media_urls": slide_urls,
+            "article_url": kit.article_url,
+            "source": "campaign_kit_carousel",
+        }
+        if post is None:
+            post = SocialPost(
+                project_id=project.id,
+                channel="Instagram",
+                title=project.working_title[:255],
+                post_body=caption,
+                hashtags=tags,
+                metadata_payload=meta,
+            )
+            db.add(post)
+        else:
+            post.post_body = caption
+            post.hashtags = tags
+            post.metadata_payload = {**(post.metadata_payload or {}), **meta}
+        updated_posts.append(post)
+
+    elif source_step == "reels" and kit.reels_payload:
+        reel_index = int(payload.get("reel_index") or 0)
+        reel = kit.reels_payload[min(max(0, reel_index), len(kit.reels_payload) - 1)]
+        channel_specs = [
+            ("Instagram", reel.get("angle_title") or project.working_title, reel.get("instagram_caption") or ""),
+            ("TikTok", reel.get("hook_0_3s") or project.working_title, reel.get("tiktok_caption") or ""),
+            ("YouTube", reel.get("youtube_shorts_title") or project.working_title, reel.get("youtube_shorts_description") or ""),
+        ]
+        for ch, ch_title, ch_body in channel_specs:
+            if not str(ch_body).strip():
+                continue
+            post = by_channel.get(ch)
+            meta = {
+                "media_type": "REELS",
+                "reel_id": reel.get("reel_id"),
+                "video_url": reel.get("master_media_url") or reel.get("raw_media_url") or "",
+                "source": "campaign_kit_reel",
+            }
+            if post is None:
+                post = SocialPost(
+                    project_id=project.id,
+                    channel=ch,
+                    title=str(ch_title)[:255],
+                    post_body=str(ch_body),
+                    metadata_payload=meta,
+                )
+                db.add(post)
+            else:
+                post.title = str(ch_title)[:255]
+                post.post_body = str(ch_body)
+                post.metadata_payload = {**(post.metadata_payload or {}), **meta}
+            updated_posts.append(post)
+
+    await db.commit()
+    for p in updated_posts:
+        await db.refresh(p)
+    return {
+        "synced_count": len(updated_posts),
+        "posts": [serialize_social_post(p) for p in updated_posts],
+    }
