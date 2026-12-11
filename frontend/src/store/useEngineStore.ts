@@ -73,7 +73,7 @@ interface EngineState {
 }
 
 export const useEngineStore = create<EngineState>((set) => ({
-  activeTab: "pipeline",
+  activeTab: "campaign-wizard",
   publishingSubTab: "planner",
   connectionsSubTab: "llm-minipc",
   isNavDrawerOpen: false,

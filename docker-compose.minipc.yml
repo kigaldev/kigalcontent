@@ -52,7 +52,7 @@ services:
       - APP_ENV=production
       - LLM_PROVIDER=auto
       - OLLAMA_BASE_URL=http://ollama:11434
-      - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen3:14b}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen4-64k:latest}
       - OLLAMA_EMBEDDING_MODEL=${OLLAMA_EMBEDDING_MODEL:-bge-m3}
       - SKILL_BASE_DIR=/app/claude-content-engine-skill
     volumes:

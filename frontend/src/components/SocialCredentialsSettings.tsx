@@ -226,57 +226,36 @@ interface MiniPCModelMeta {
 
 const MINIPC_INSTALLED_MODELS: MiniPCModelMeta[] = [
   {
-    model_id: "qwen3.6:27b",
-    size_label: "16.5 GB",
-    role: "Principal en tu MiniPC · Guiones, copy y estrategia en español",
-    badge: "Principal",
-    supports_vision: true,
-    visual_note: "Visión multimodal + prompts de portada/infografía (no genera PNG)",
-  },
-  {
-    model_id: "qwen3.6-27b-64k:latest",
-    size_label: "16.5 GB",
-    role: "Ventana larga 64K · Guiones extensos y análisis profundo",
-    badge: "64K",
+    model_id: "qwen4-64k:latest",
+    size_label: "34.4 GB",
+    role: "Principal en tu MiniPC · Qwen 4 64K para artículos SEO, guiones y estrategia",
+    badge: "Principal · 64K",
     supports_vision: true,
     visual_note: "Visión multimodal 64K + diseño de prompts visuales (no genera PNG)",
   },
   {
-    model_id: "gemma3:27b",
-    size_label: "16.2 GB",
-    role: "Google Gemma 3 27B · Copy creativo, ganchos y variaciones ágiles",
+    model_id: "qwen4:35b-a3b",
+    size_label: "34.4 GB",
+    role: "Qwen 4 35B-A3B · Redacción, copy creativo y adaptaciones rápidas",
+    badge: "Qwen 4",
     supports_vision: true,
     visual_note: "Visión multimodal + análisis de portadas/capturas (no genera PNG)",
   },
   {
-    model_id: "qwen3-coder:30b",
-    size_label: "17.3 GB",
-    role: "Especialista en código, JSON estricto y automatizaciones",
-    supports_vision: false,
-    visual_note: "Solo texto/código · No apto para tareas visuales",
-  },
-  {
     model_id: "qwen3-coder-64k:latest",
     size_label: "17.3 GB",
-    role: "Código y prompts estructurados con contexto largo 64K",
-    badge: "64K",
+    role: "Qwen 3 Coder 64K · JSON estricto, código y automatizaciones largas",
+    badge: "Qwen 3 · 64K",
     supports_vision: false,
     visual_note: "Solo texto/código · No apto para tareas visuales",
   },
   {
-    model_id: "laguna-xs-2.1:latest",
-    size_label: "18.9 GB",
-    role: "Redacción avanzada y tono editorial local",
+    model_id: "qwen3-coder:30b",
+    size_label: "17.3 GB",
+    role: "Qwen 3 Coder 30B · Especialista rápido en código y JSON estructurado",
+    badge: "Qwen 3",
     supports_vision: false,
-    visual_note: "Solo texto · No apto para tareas visuales",
-  },
-  {
-    model_id: "laguna-xs-64k:latest",
-    size_label: "18.9 GB",
-    role: "Redacción avanzada con ventana larga 64K",
-    badge: "64K",
-    supports_vision: false,
-    visual_note: "Solo texto · No apto para tareas visuales",
+    visual_note: "Solo texto/código · No apto para tareas visuales",
   },
 ];
 
@@ -435,7 +414,7 @@ export const SocialCredentialsSettings: React.FC = () => {
   // Hybrid Skill-Aware LLM Router state (MiniPC Ollama + OpenRouter optional)
   const [llmProvider, setLlmProvider] = useState<LLMProviderMode>("auto");
   const [ollamaBaseUrl, setOllamaBaseUrl] = useState("http://127.0.0.1:11434");
-  const [ollamaModel, setOllamaModel] = useState("qwen3.6:27b");
+  const [ollamaModel, setOllamaModel] = useState("qwen4-64k:latest");
   const [ollamaApiKey, setOllamaApiKey] = useState("");
   const [ollamaApiKeyConfigured, setOllamaApiKeyConfigured] = useState(false);
   const [ollamaDetectedModels, setOllamaDetectedModels] = useState<string[]>(
@@ -1874,9 +1853,10 @@ export const SocialCredentialsSettings: React.FC = () => {
                   )}
                 </div>
                 <p className="text-xs text-slate-300">
-                  Tus modelos locales con visión (<strong className="text-emerald-200">qwen3.6:27b</strong> y{" "}
-                  <strong className="text-emerald-200">gemma3:27b</strong>) están conectados y son muy útiles para{" "}
-                  <strong>analizar portadas/capturas y redactar prompts visuales</strong> a 0 €, pero los LLMs de Ollama{" "}
+                  Tus modelos locales <strong className="text-emerald-200">qwen4-64k:latest</strong> y{" "}
+                  <strong className="text-emerald-200">qwen4:35b-a3b</strong> (junto a{" "}
+                  <strong className="text-emerald-200">qwen3-coder</strong>) están conectados y son muy útiles para{" "}
+                  <strong>redactar artículos, guiones y prompts visuales</strong> a 0 €, pero los LLMs de Ollama{" "}
                   <strong className="text-amber-200">no generan imágenes PNG desde cero</strong>. Para generar portadas o infografías raster automáticamente necesitarás{" "}
                   <strong>OpenAI (GPT Images)</strong> o <strong>Google Gemini (Nano Banana)</strong>.
                 </p>

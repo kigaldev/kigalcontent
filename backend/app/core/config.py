@@ -215,7 +215,7 @@ class Settings(BaseSettings):
     # Hybrid Skill-Aware LLM Router (Ollama MiniPC + OpenAI Compatible)
     llm_provider: str = Field(default="auto")
     ollama_base_url: str = Field(default="http://localhost:11434")
-    ollama_model: str = Field(default="qwen3.6:27b")
+    ollama_model: str = Field(default="qwen4-64k:latest")
     ollama_embedding_model: str = Field(default="bge-m3")
     ollama_api_key: str = Field(default="")
     anthropic_model: str = Field(default="claude-3-5-sonnet-latest")

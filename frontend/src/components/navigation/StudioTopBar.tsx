@@ -122,9 +122,9 @@ export function StudioTopBar({
 
           <button
             type="button"
-            onClick={() => navigateToTool("pipeline")}
+            onClick={() => navigateToTool("campaign-wizard")}
             className="group flex shrink-0 items-center gap-2 rounded-xl px-1.5 py-1 text-left transition hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-            title="Ir al Tablero Kanban (Inicio)"
+            title="Ir a la Fábrica de 7 Pasos (Inicio)"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-cyan-400/35 bg-gradient-to-br from-cyan-500/20 via-indigo-500/20 to-sky-500/15 shadow-inner shadow-cyan-500/15 backdrop-blur-md">
               <Cpu className="h-4 w-4 text-cyan-300 transition group-hover:scale-105" aria-hidden="true" />
@@ -139,17 +139,17 @@ export function StudioTopBar({
             </span>
           </button>
 
-          {activeTab !== "pipeline" && (
+          {activeTab !== "campaign-wizard" && (
             <nav
               aria-label="Ruta actual"
               className="hidden md:flex min-w-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs backdrop-blur-md"
             >
               <button
                 type="button"
-                onClick={() => navigateToTool("pipeline")}
+                onClick={() => navigateToTool("campaign-wizard")}
                 className="text-slate-400 transition hover:text-cyan-300 focus:outline-none focus-visible:underline"
               >
-                Inicio
+                7 Pasos
               </button>
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-600" aria-hidden="true" />
               <span className="truncate max-w-[200px] font-semibold text-cyan-200">

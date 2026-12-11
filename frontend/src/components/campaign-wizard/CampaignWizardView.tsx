@@ -3,9 +3,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Check,
+  RefreshCw,
   Save,
   Sparkles,
   Zap,
@@ -55,6 +57,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
 
   const [kit, setKit] = useState<CampaignKit | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [generatingStep, setGeneratingStep] = useState<CampaignStepId | null>(null);
   const [runningAll, setRunningAll] = useState(false);
@@ -77,13 +80,23 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
   const [teleprompterReel, setTeleprompterReel] = useState<ReelItemPayload | null>(null);
 
   const loadKit = useCallback(async () => {
-    if (!projectId) return;
+    if (!projectId) {
+      setKit(null);
+      setLoadError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await apiClient.getCampaignKit(projectId);
       setKit(data);
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "No se pudo cargar la fábrica de contenido");
+      const message =
+        err instanceof Error ? err.message : "No se pudo cargar la fábrica de contenido";
+      setLoadError(message);
+      setKit(null);
+      showToast("error", message);
     } finally {
       setLoading(false);
     }
@@ -428,9 +441,64 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
       </div>
 
       {/* Active Step Content */}
-      {loading || !kit ? (
+      {!projectId ? (
+        <div className="rounded-2xl border border-slate-700/80 bg-slate-900/80 p-10 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300">
+            <Sparkles className="w-6 h-6" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-base font-bold text-white">
+              Elige o crea una idea para empezar los 7 pasos
+            </h3>
+            <p className="text-xs text-slate-400 max-w-md mx-auto">
+              Selecciona un proyecto en el selector superior o crea una nueva idea en el Tablero de Contenido para generar tu artículo, LinkedIn, Reels, Carrusel, Email, Stories y Google My Business.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigateToTool("pipeline")}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs transition"
+          >
+            Ir al Tablero de Ideas
+          </button>
+        </div>
+      ) : loading ? (
         <div className="rounded-2xl border border-slate-700/80 bg-slate-900/70 p-12 text-center text-sm text-slate-300">
           Cargando campaña omnicanal...
+        </div>
+      ) : loadError || !kit ? (
+        <div className="rounded-2xl border border-rose-500/40 bg-rose-950/25 p-8 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-300">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5 max-w-lg mx-auto">
+            <h3 className="text-base font-bold text-white">
+              No se pudo cargar la campaña de 7 pasos
+            </h3>
+            <p className="text-xs text-rose-200/90 font-mono bg-slate-950/70 border border-rose-500/30 rounded-lg px-3 py-2 break-words">
+              {loadError || "El servidor backend no devolvió datos para esta campaña."}
+            </p>
+            <p className="text-xs text-slate-300">
+              Si acabas de actualizar KigalContent, espera 1–2 minutos a que termine el despliegue del backend en Railway y pulsa Reintentar.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadKit()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs transition"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Reintentar
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateToTool("pipeline")}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-600 bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-semibold text-xs transition"
+            >
+              Volver al Tablero
+            </button>
+          </div>
         </div>
       ) : (
         <>

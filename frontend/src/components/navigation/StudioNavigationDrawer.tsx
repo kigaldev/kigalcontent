@@ -131,9 +131,18 @@ export function StudioNavigationDrawer({
         label: "Inicio",
         items: [
           {
+            id: "campaign-wizard",
+            title: "Fábrica 7 Pasos (Predeterminada)",
+            description: "Artículo web, LinkedIn, 3 Reels, Carrusel, Email, Stories y Google",
+            icon: Sparkles,
+            tab: "campaign-wizard",
+            badge: "PRINCIPAL",
+            badgeTone: "cyan",
+          },
+          {
             id: "kanban",
             title: "Tablero Kanban",
-            description: "Vista principal de ideas y estados",
+            description: "Vista de ideas y estados por columna",
             icon: KanbanSquare,
             tab: "pipeline",
             badge: String(projects.length),
@@ -171,15 +180,6 @@ export function StudioNavigationDrawer({
         id: "creacion",
         label: "Creación de Contenido",
         items: [
-          {
-            id: "campaign-wizard",
-            title: "Fábrica 7 Pasos (Blog → Redes)",
-            description: "Artículo web, LinkedIn, 3 Reels, Carrusel, Email, Stories y Google",
-            icon: Sparkles,
-            tab: "campaign-wizard",
-            badge: "7 PASOS",
-            badgeTone: "cyan",
-          },
           {
             id: "script-studio",
             title: "Taller de Guiones y Copy",
