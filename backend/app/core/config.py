@@ -14,7 +14,12 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[3]
+_CANDIDATE_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_REPO_ROOT = (
+    Path(__file__).resolve().parents[2]
+    if _CANDIDATE_ROOT == Path(_CANDIDATE_ROOT.anchor)
+    else _CANDIDATE_ROOT
+)
 DEFAULT_SKILL_DIR = DEFAULT_REPO_ROOT / "claude-content-engine-skill"
 
 

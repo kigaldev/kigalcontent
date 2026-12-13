@@ -9,6 +9,8 @@ FROM python:3.12-slim AS runtime
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app
+ENV MEDIA_WORKSPACE_DIR=/app/media_workspace
+ENV SKILL_BASE_DIR=/app/claude-content-engine-skill
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libass9 && rm -rf /var/lib/apt/lists/*
 RUN groupadd -r app && useradd -r -g app -d /app -s /sbin/nologin app
 COPY --from=builder /wheels /wheels
