@@ -1,0 +1,54 @@
+{
+  "name": "KigalContent · Paso 7 Google My Business",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kigalcontent-gmb",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "kc-webhook-gmb",
+      "name": "Webhook KigalContent (Paso 7)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 300]
+    },
+    {
+      "parameters": {
+        "resource": "post",
+        "operation": "create",
+        "account": "",
+        "location": "",
+        "postType": "STANDARD",
+        "summary": "={{ $json.body.summary }}",
+        "additionalOptions": {
+          "callToActionType": "={{ $json.body.callToAction?.actionType || 'LEARN_MORE' }}",
+          "url": "={{ $json.body.article_url }}"
+        }
+      },
+      "id": "kc-gmb-post",
+      "name": "Google Business Profile · Publicar Novedad",
+      "type": "n8n-nodes-base.googleBusinessProfile",
+      "typeVersion": 1,
+      "position": [540, 300]
+    }
+  ],
+  "connections": {
+    "Webhook KigalContent (Paso 7)": {
+      "main": [
+        [
+          {
+            "node": "Google Business Profile · Publicar Novedad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,0 +1,182 @@
+{
+  "name": "KigalContent · Paso 5 Newsletter (Airtable + Hostinger SMTP)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kigalcontent-newsletter",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "kc-webhook-newsletter",
+      "name": "Webhook KigalContent (Paso 5)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Selecciona tu Base de Leads en Airtable"
+        },
+        "table": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Selecciona tu Tabla de Leads"
+        },
+        "options": {}
+      },
+      "id": "kc-airtable-leads",
+      "name": "Airtable · Leer Leads",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-has-email",
+              "leftValue": "={{ $json.Email || $json.email || $json.Correo || '' }}",
+              "rightValue": "@",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "kc-filter-email",
+      "name": "Filtrar Emails Válidos",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "kc-loop-leads",
+      "name": "Enviar 1 a 1 (Anti-Spam)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "hola@kigaldev.com",
+        "toEmail": "={{ $json.Email || $json.email || $json.Correo }}",
+        "subject": "={{ $('Webhook KigalContent (Paso 5)').item.json.body.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $('Webhook KigalContent (Paso 5)').item.json.body.html_content }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "kc-smtp-hostinger",
+      "name": "Hostinger SMTP · Enviar Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1160, 260]
+    },
+    {
+      "parameters": {
+        "amount": 6,
+        "unit": "seconds"
+      },
+      "id": "kc-wait-hostinger",
+      "name": "Pausa 6s (Proteger Hostinger)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1380, 260]
+    }
+  ],
+  "connections": {
+    "Webhook KigalContent (Paso 5)": {
+      "main": [
+        [
+          {
+            "node": "Airtable · Leer Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable · Leer Leads": {
+      "main": [
+        [
+          {
+            "node": "Filtrar Emails Válidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar Emails Válidos": {
+      "main": [
+        [
+          {
+            "node": "Enviar 1 a 1 (Anti-Spam)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar 1 a 1 (Anti-Spam)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Hostinger SMTP · Enviar Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hostinger SMTP · Enviar Email": {
+      "main": [
+        [
+          {
+            "node": "Pausa 6s (Proteger Hostinger)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pausa 6s (Proteger Hostinger)": {
+      "main": [
+        [
+          {
+            "node": "Enviar 1 a 1 (Anti-Spam)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

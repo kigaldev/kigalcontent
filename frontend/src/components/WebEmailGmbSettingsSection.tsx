@@ -1,8 +1,170 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Globe, Mail, MapPin, Save } from "lucide-react";
+import { Download, Globe, Mail, MapPin, Save } from "lucide-react";
 import { apiClient } from "@/lib/api";
+
+const N8N_NEWSLETTER_TEMPLATE = {
+  name: "KigalContent · Paso 5 Newsletter (Airtable + Hostinger SMTP)",
+  nodes: [
+    {
+      parameters: {
+        httpMethod: "POST",
+        path: "kigalcontent-newsletter",
+        responseMode: "onReceived",
+        options: {},
+      },
+      id: "kc-webhook-newsletter",
+      name: "Webhook KigalContent (Paso 5)",
+      type: "n8n-nodes-base.webhook",
+      typeVersion: 2,
+      position: [240, 300],
+    },
+    {
+      parameters: {
+        operation: "search",
+        base: { __rl: true, value: "", mode: "list", cachedResultName: "Tu Base de Leads" },
+        table: { __rl: true, value: "", mode: "list", cachedResultName: "Tu Tabla de Leads" },
+        options: {},
+      },
+      id: "kc-airtable-leads",
+      name: "Airtable · Leer Leads",
+      type: "n8n-nodes-base.airtable",
+      typeVersion: 2.1,
+      position: [480, 300],
+    },
+    {
+      parameters: {
+        conditions: {
+          options: { caseSensitive: false, leftValue: "", typeValidation: "strict" },
+          conditions: [
+            {
+              id: "cond-has-email",
+              leftValue: "={{ $json.Email || $json.email || $json.Correo || '' }}",
+              rightValue: "@",
+              operator: { type: "string", operation: "contains" },
+            },
+          ],
+          combinator: "and",
+        },
+        options: {},
+      },
+      id: "kc-filter-email",
+      name: "Filtrar Emails Válidos",
+      type: "n8n-nodes-base.filter",
+      typeVersion: 2,
+      position: [700, 300],
+    },
+    {
+      parameters: { batchSize: 1, options: {} },
+      id: "kc-loop-leads",
+      name: "Enviar 1 a 1 (Anti-Spam)",
+      type: "n8n-nodes-base.splitInBatches",
+      typeVersion: 3,
+      position: [920, 300],
+    },
+    {
+      parameters: {
+        fromEmail: "hola@kigaldev.com",
+        toEmail: "={{ $json.Email || $json.email || $json.Correo }}",
+        subject: "={{ $('Webhook KigalContent (Paso 5)').item.json.body.subject }}",
+        emailFormat: "html",
+        html: "={{ $('Webhook KigalContent (Paso 5)').item.json.body.html_content }}",
+        options: { appendAttribution: false },
+      },
+      id: "kc-smtp-hostinger",
+      name: "Hostinger SMTP · Enviar Email",
+      type: "n8n-nodes-base.emailSend",
+      typeVersion: 2.1,
+      position: [1160, 260],
+    },
+    {
+      parameters: { amount: 6, unit: "seconds" },
+      id: "kc-wait-hostinger",
+      name: "Pausa 6s (Proteger Hostinger)",
+      type: "n8n-nodes-base.wait",
+      typeVersion: 1.1,
+      position: [1380, 260],
+    },
+  ],
+  connections: {
+    "Webhook KigalContent (Paso 5)": {
+      main: [[{ node: "Airtable · Leer Leads", type: "main", index: 0 }]],
+    },
+    "Airtable · Leer Leads": {
+      main: [[{ node: "Filtrar Emails Válidos", type: "main", index: 0 }]],
+    },
+    "Filtrar Emails Válidos": {
+      main: [[{ node: "Enviar 1 a 1 (Anti-Spam)", type: "main", index: 0 }]],
+    },
+    "Enviar 1 a 1 (Anti-Spam)": {
+      main: [[], [{ node: "Hostinger SMTP · Enviar Email", type: "main", index: 0 }]],
+    },
+    "Hostinger SMTP · Enviar Email": {
+      main: [[{ node: "Pausa 6s (Proteger Hostinger)", type: "main", index: 0 }]],
+    },
+    "Pausa 6s (Proteger Hostinger)": {
+      main: [[{ node: "Enviar 1 a 1 (Anti-Spam)", type: "main", index: 0 }]],
+    },
+  },
+  active: false,
+  settings: { executionOrder: "v1" },
+};
+
+const N8N_GMB_TEMPLATE = {
+  name: "KigalContent · Paso 7 Google My Business",
+  nodes: [
+    {
+      parameters: {
+        httpMethod: "POST",
+        path: "kigalcontent-gmb",
+        responseMode: "lastNode",
+        options: {},
+      },
+      id: "kc-webhook-gmb",
+      name: "Webhook KigalContent (Paso 7)",
+      type: "n8n-nodes-base.webhook",
+      typeVersion: 2,
+      position: [260, 300],
+    },
+    {
+      parameters: {
+        resource: "post",
+        operation: "create",
+        account: "",
+        location: "",
+        postType: "STANDARD",
+        summary: "={{ $json.body.summary }}",
+        additionalOptions: {
+          callToActionType: "={{ $json.body.callToAction?.actionType || 'LEARN_MORE' }}",
+          url: "={{ $json.body.article_url }}",
+        },
+      },
+      id: "kc-gmb-post",
+      name: "Google Business Profile · Publicar Novedad",
+      type: "n8n-nodes-base.googleBusinessProfile",
+      typeVersion: 1,
+      position: [540, 300],
+    },
+  ],
+  connections: {
+    "Webhook KigalContent (Paso 7)": {
+      main: [[{ node: "Google Business Profile · Publicar Novedad", type: "main", index: 0 }]],
+    },
+  },
+  active: false,
+  settings: { executionOrder: "v1" },
+};
+
+function downloadJsonFile(filename: string, payload: object) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 interface ServerCredSummary {
   channel?: string;
@@ -90,44 +252,60 @@ export function WebEmailGmbSettingsSection({
   };
 
   const handleSaveBrevo = async () => {
-    if (!brevoApiKey.trim() && !serverCreds.email_brevo?.configured) {
-      onToast("error", "Introduce la API Key de Brevo antes de guardar.");
+    const cleanTarget = brevoListOrUrl.trim();
+    const isWebhook = cleanTarget.startsWith("http://") || cleanTarget.startsWith("https://");
+    const effectiveToken = brevoApiKey.trim() || (isWebhook ? "n8n-webhook" : "");
+    if (!effectiveToken && !serverCreds.email_brevo?.configured) {
+      onToast("error", "Pega la URL Webhook de n8n o la API Key de Brevo antes de guardar.");
       return;
     }
     setSavingBrevo(true);
     try {
       await apiClient.saveSocialCredential({
         channel: "email_brevo",
-        access_token: brevoApiKey.trim(),
-        person_urn: `${brevoListOrUrl.trim()}|${brevoSenderEmail.trim()}`,
+        access_token: effectiveToken,
+        person_urn: `${cleanTarget}|${brevoSenderEmail.trim()}`,
         account_name: brevoSenderName.trim(),
       });
       setBrevoApiKey("");
       await onSaved();
-      onToast("success", "Conexión de Email (Brevo) guardada.");
+      onToast(
+        "success",
+        isWebhook
+          ? "Webhook n8n de Newsletter (Airtable + Hostinger) guardado."
+          : "Conexión de Email (Brevo) guardada."
+      );
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : "Error al guardar conexión Brevo");
+      onToast("error", err instanceof Error ? err.message : "Error al guardar conexión Email");
     } finally {
       setSavingBrevo(false);
     }
   };
 
   const handleSaveGmb = async () => {
-    if (!gmbToken.trim() && !serverCreds.google_business?.configured) {
-      onToast("error", "Introduce el Token OAuth o Token Webhook de Google Business.");
+    const cleanTarget = gmbTarget.trim();
+    const isWebhook = cleanTarget.startsWith("http://") || cleanTarget.startsWith("https://");
+    const effectiveToken = gmbToken.trim() || (isWebhook ? "n8n-webhook" : "");
+    if (!effectiveToken && !serverCreds.google_business?.configured) {
+      onToast("error", "Pega la URL Webhook de n8n o tu Token OAuth de Google Business.");
       return;
     }
     setSavingGmb(true);
     try {
       await apiClient.saveSocialCredential({
         channel: "google_business",
-        access_token: gmbToken.trim(),
-        person_urn: gmbTarget.trim(),
+        access_token: effectiveToken,
+        person_urn: cleanTarget,
         account_name: gmbBusinessName.trim(),
       });
       setGmbToken("");
       await onSaved();
-      onToast("success", "Conexión de Google My Business guardada.");
+      onToast(
+        "success",
+        isWebhook
+          ? "Webhook n8n de Google My Business guardado."
+          : "Conexión de Google My Business guardada."
+      );
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : "Error al guardar Google My Business");
     } finally {
@@ -239,34 +417,47 @@ export function WebEmailGmbSettingsSection({
             <Mail className="w-5 h-5 text-sky-400" />
             <div>
               <h3 className="text-sm font-bold text-white">
-                2. Email Marketing · Brevo (Paso 5)
+                2. Newsletter · n8n (Airtable + Hostinger SMTP) o Brevo (Paso 5)
               </h3>
               <p className="text-xs text-slate-300">
-                Crea borradores o envía directamente el resumen del artículo a tu lista de suscriptores en Brevo.
+                Recomendado: importa el flujo de n8n para enviar tus leads de Airtable con Hostinger SMTP (sin servicios extra) y pega aquí su URL Webhook. También compatible con Brevo.
               </p>
             </div>
           </div>
-          <span
-            className={`text-xs font-bold px-3 py-1 rounded-full border ${
-              serverCreds.email_brevo?.configured
-                ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
-                : "bg-slate-800 text-slate-300 border-slate-600"
-            }`}
-          >
-            {serverCreds.email_brevo?.configured ? `✓ Conectado (${serverCreds.email_brevo.masked_token})` : "Sin configurar"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                downloadJsonFile("kigalcontent-newsletter-airtable-hostinger.json", N8N_NEWSLETTER_TEMPLATE);
+                onToast("success", "Plantilla n8n descargada. Impórtala en n8n → Import from File.");
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Plantilla n8n (.json)
+            </button>
+            <span
+              className={`text-xs font-bold px-3 py-1 rounded-full border ${
+                serverCreds.email_brevo?.configured
+                  ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+                  : "bg-slate-800 text-slate-300 border-slate-600"
+              }`}
+            >
+              {serverCreds.email_brevo?.configured ? `✓ Conectado (${serverCreds.email_brevo.masked_token})` : "Sin configurar"}
+            </span>
+          </div>
         </div>
 
         <div className="grid md:grid-cols-3 gap-3">
           <div>
             <label className="block text-[11px] font-bold text-slate-300 mb-1">
-              ID de Lista Brevo (o URL Webhook)
+              URL Webhook n8n (recomendado) o ID Lista Brevo
             </label>
             <input
               type="text"
               value={brevoListOrUrl}
               onChange={(e) => setBrevoListOrUrl(e.target.value)}
-              placeholder="Ej: 3"
+              placeholder="https://tu-n8n.com/webhook/kigalcontent-newsletter"
               className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3 py-2 text-xs font-mono text-white"
             />
           </div>
@@ -297,9 +488,11 @@ export function WebEmailGmbSettingsSection({
             value={brevoApiKey}
             onChange={(e) => setBrevoApiKey(e.target.value)}
             placeholder={
-              serverCreds.email_brevo?.configured
-                ? "Deja vacío para mantener la API Key de Brevo..."
-                : "Pega aquí tu API Key v3 de Brevo (xkeysib-...)"
+              brevoListOrUrl.trim().startsWith("http")
+                ? "Opcional para Webhook n8n (puedes dejarlo vacío)"
+                : serverCreds.email_brevo?.configured
+                  ? "Deja vacío para mantener la clave guardada..."
+                  : "Opcional si usas Webhook n8n · API Key Brevo si usas Brevo"
             }
             className="flex-1 min-w-[240px] rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-2 text-xs font-mono text-white"
           />
@@ -310,7 +503,7 @@ export function WebEmailGmbSettingsSection({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold text-xs transition disabled:opacity-60"
           >
             <Save className="w-3.5 h-3.5" />
-            {savingBrevo ? "Guardando..." : "Guardar Brevo"}
+            {savingBrevo ? "Guardando..." : "Guardar Newsletter"}
           </button>
         </div>
       </div>
@@ -325,19 +518,32 @@ export function WebEmailGmbSettingsSection({
                 3. Google My Business (Paso 7 · Novedades)
               </h3>
               <p className="text-xs text-slate-300">
-                Conecta tu Location ID oficial de Google Business Profile o un webhook de n8n/Make para publicar novedades con enlace al blog.
+                Recomendado: importa el flujo de n8n (conecta tu cuenta de Google en 2 clics) y pega aquí la URL del Webhook.
               </p>
             </div>
           </div>
-          <span
-            className={`text-xs font-bold px-3 py-1 rounded-full border ${
-              serverCreds.google_business?.configured
-                ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
-                : "bg-slate-800 text-slate-300 border-slate-600"
-            }`}
-          >
-            {serverCreds.google_business?.configured ? `✓ Conectado (${serverCreds.google_business.masked_token})` : "Sin configurar"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                downloadJsonFile("kigalcontent-google-my-business.json", N8N_GMB_TEMPLATE);
+                onToast("success", "Plantilla n8n de Google My Business descargada.");
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-xs font-bold transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Plantilla n8n (.json)
+            </button>
+            <span
+              className={`text-xs font-bold px-3 py-1 rounded-full border ${
+                serverCreds.google_business?.configured
+                  ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+                  : "bg-slate-800 text-slate-300 border-slate-600"
+              }`}
+            >
+              {serverCreds.google_business?.configured ? `✓ Conectado (${serverCreds.google_business.masked_token})` : "Sin configurar"}
+            </span>
+          </div>
         </div>
 
         <div className="grid md:grid-cols-2 gap-3">
@@ -370,9 +576,11 @@ export function WebEmailGmbSettingsSection({
             value={gmbToken}
             onChange={(e) => setGmbToken(e.target.value)}
             placeholder={
-              serverCreds.google_business?.configured
-                ? "Deja vacío para mantener el token guardado..."
-                : "Pega aquí tu Token OAuth de Google Business o secreto del Webhook"
+              gmbTarget.trim().startsWith("http")
+                ? "Opcional para Webhook n8n (puedes dejarlo vacío)"
+                : serverCreds.google_business?.configured
+                  ? "Deja vacío para mantener el token guardado..."
+                  : "Opcional si usas Webhook n8n · Token OAuth si usas API directa"
             }
             className="flex-1 min-w-[240px] rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-2 text-xs font-mono text-white"
           />

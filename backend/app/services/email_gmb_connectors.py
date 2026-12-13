@@ -34,20 +34,20 @@ async def send_brevo_email_campaign(
 ) -> dict[str, Any]:
     """Create (and optionally dispatch) an email campaign in Brevo API v3 or custom n8n webhook."""
     token = (api_key or "").strip()
-    if not token:
-        raise ValueError("Falta la API Key de Brevo en Ajustes → Conexiones → Web, Email y Google.")
-
     cfg = _parse_email_config(person_urn, account_name)
     target = cfg["list_id_or_url"]
     if not target:
-        raise ValueError("Falta indicar el ID de lista de Brevo (o URL webhook) en Conexiones → Web, Email y Google.")
+        raise ValueError("Falta indicar la URL Webhook de n8n o el ID de lista de Brevo en Conexiones → Web, Email y Google.")
 
     if target.startswith(("http://", "https://")):
         validate_safe_http_url(target, allow_private_in_dev=True)
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if token and token != "n8n-webhook":
+            headers["X-Webhook-Token"] = token
         async with httpx.AsyncClient(timeout=25.0) as client:
             resp = await client.post(
                 target,
-                headers={"X-Webhook-Token": token, "Content-Type": "application/json"},
+                headers=headers,
                 json={
                     "subject": subject,
                     "preview_text": preview_text,
@@ -62,8 +62,11 @@ async def send_brevo_email_campaign(
             "status": "SENT" if send_now else "DRAFT",
             "provider": "email_webhook",
             "campaign_id": None,
-            "message": "Email enviado al flujo de automatización correctamente.",
+            "message": "Email enviado al flujo de automatización n8n correctamente.",
         }
+
+    if not token:
+        raise ValueError("Falta la API Key de Brevo en Ajustes → Conexiones → Web, Email y Google.")
 
     if not cfg["sender_email"]:
         raise ValueError("Indica el email remitente verificado en Brevo en Conexiones → Web, Email y Google.")
@@ -124,20 +127,21 @@ async def publish_gmb_update(
     """Publish a Google Business Profile localPost update via GBP API or webhook (n8n/Make)."""
     clean_token = (token or "").strip()
     target = (person_urn or "").strip()
-    if not clean_token:
-        raise ValueError("Falta configurar Google My Business en Ajustes → Conexiones → Web, Email y Google.")
     if not target:
-        raise ValueError("Falta indicar el Location ID de Google Business o URL Webhook.")
+        raise ValueError("Falta indicar la URL Webhook de n8n o el Location ID de Google Business.")
 
     summary = (summary_text or "").strip()[:1500]
     cta_payload = {"actionType": cta_type or "LEARN_MORE", "url": article_url} if article_url else None
 
     if target.startswith(("http://", "https://")):
         validate_safe_http_url(target, allow_private_in_dev=True)
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if clean_token and clean_token != "n8n-webhook":
+            headers["X-Webhook-Token"] = clean_token
         async with httpx.AsyncClient(timeout=25.0) as client:
             resp = await client.post(
                 target,
-                headers={"X-Webhook-Token": clean_token, "Content-Type": "application/json"},
+                headers=headers,
                 json={
                     "business_name": account_name or "Kigaldev",
                     "topicType": "STANDARD",
@@ -151,8 +155,11 @@ async def publish_gmb_update(
         return {
             "published": True,
             "provider": "gmb_webhook",
-            "message": "Novedad enviada al flujo de Google My Business correctamente.",
+            "message": "Novedad enviada al flujo de Google My Business (n8n) correctamente.",
         }
+
+    if not clean_token:
+        raise ValueError("Falta configurar el Token OAuth de Google Business en Ajustes → Conexiones → Web, Email y Google.")
 
     loc_path = target.lstrip("/")
     if not loc_path.startswith("accounts/"):
