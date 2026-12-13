@@ -1,18 +1,40 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   Eye,
   Globe,
   Image as ImageIcon,
   Pencil,
+  PlusCircle,
+  Search,
   Sparkles,
+  Workflow,
 } from "lucide-react";
-import type { BlogArticlePayload } from "@/types/engine";
+import type { BlogArticlePayload, ContentProject } from "@/types/engine";
+
+function isN8nAutomationIdea(project: ContentProject): boolean {
+  const origin = (project.source_origin || "").toLowerCase();
+  if (!origin || origin === "manual") return false;
+  return (
+    origin.includes("radar") ||
+    origin.includes("n8n") ||
+    origin.includes("auto") ||
+    origin.includes("webhook") ||
+    origin.includes("rss")
+  );
+}
 
 interface Step1BlogArticleProps {
+  projects: ContentProject[];
+  activeProject: ContentProject | null;
+  creatingManualIdea: boolean;
+  onSelectProject: (project: ContentProject, autoGenerate?: boolean) => void;
+  onCreateManualIdea: (title: string, notes: string, autoGenerate?: boolean) => Promise<boolean>;
   article: BlogArticlePayload;
   articleSlug: string;
   articleUrl: string;
@@ -32,6 +54,11 @@ interface Step1BlogArticleProps {
 }
 
 export function Step1BlogArticle({
+  projects,
+  activeProject,
+  creatingManualIdea,
+  onSelectProject,
+  onCreateManualIdea,
   article,
   articleSlug,
   articleUrl,
@@ -50,6 +77,37 @@ export function Step1BlogArticle({
   onDownloadMarkdown,
 }: Step1BlogArticleProps) {
   const [previewMode, setPreviewMode] = useState(false);
+  const [showN8nIdeas, setShowN8nIdeas] = useState(false);
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [ideaFilterMode, setIdeaFilterMode] = useState<"n8n" | "all">("n8n");
+  const [ideaSearch, setIdeaSearch] = useState("");
+  const [manualTitle, setManualTitle] = useState("");
+  const [manualNotes, setManualNotes] = useState("");
+
+  const n8nIdeas = useMemo(() => projects.filter(isN8nAutomationIdea), [projects]);
+
+  const visibleIdeas = useMemo(() => {
+    const base = ideaFilterMode === "n8n" && n8nIdeas.length > 0 ? n8nIdeas : projects;
+    const q = ideaSearch.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (p) =>
+        p.working_title.toLowerCase().includes(q) ||
+        p.asset_code.toLowerCase().includes(q) ||
+        (p.context_notes || "").toLowerCase().includes(q)
+    );
+  }, [ideaFilterMode, ideaSearch, n8nIdeas, projects]);
+
+  const handleSubmitManual = async (autoGenerate: boolean) => {
+    const cleanTitle = manualTitle.trim();
+    if (!cleanTitle) return;
+    const ok = await onCreateManualIdea(cleanTitle, manualNotes.trim(), autoGenerate);
+    if (ok) {
+      setManualTitle("");
+      setManualNotes("");
+      setShowManualForm(false);
+    }
+  };
 
   const seoScore = article.seo_score;
   const checks = seoScore?.checks ?? {};
@@ -61,6 +119,236 @@ export function Step1BlogArticle({
 
   return (
     <div className="space-y-5">
+      {/* Idea Source Picker: n8n Automation List OR Manual Mode */}
+      <div className="rounded-2xl border border-cyan-500/35 bg-slate-900/90 p-4 sm:p-5 space-y-3.5 shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                Origen de la idea
+              </span>
+              {activeProject && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                    isN8nAutomationIdea(activeProject)
+                      ? "bg-cyan-500/15 text-cyan-200 border-cyan-400/40"
+                      : "bg-slate-800 text-slate-300 border-slate-600"
+                  }`}
+                >
+                  {isN8nAutomationIdea(activeProject) ? "⚡ Idea de n8n" : "✍️ Modo Manual"}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-300 mt-1">
+              Elige una idea recibida automáticamente desde <strong>n8n</strong> o continúa de forma <strong>manual</strong> con esta idea (o crea una nueva).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowN8nIdeas((prev) => !prev);
+                setShowManualForm(false);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition ${
+                showN8nIdeas
+                  ? "bg-cyan-500/20 border-cyan-400 text-white"
+                  : "bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-400/40 text-cyan-200"
+              }`}
+            >
+              <Workflow className="w-3.5 h-3.5" />
+              <span>Ideas de n8n ({n8nIdeas.length})</span>
+              {showN8nIdeas ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowManualForm((prev) => !prev);
+                setShowN8nIdeas(false);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition ${
+                showManualForm
+                  ? "bg-amber-500/20 border-amber-400 text-white"
+                  : "bg-slate-800/90 hover:bg-slate-800 border-slate-600 text-slate-200"
+              }`}
+            >
+              <PlusCircle className="w-3.5 h-3.5 text-amber-300" />
+              <span>{showManualForm ? "Cerrar manual" : "+ Nueva idea manual"}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible n8n Ideas Dropdown List */}
+        {showN8nIdeas && (
+          <div className="rounded-xl border border-slate-700/80 bg-[#050811] p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={ideaSearch}
+                  onChange={(e) => setIdeaSearch(e.target.value)}
+                  placeholder="Buscar por tema, palabra clave o código..."
+                  className="w-full rounded-lg bg-slate-900 border border-slate-700 pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setIdeaFilterMode("n8n")}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                    ideaFilterMode === "n8n"
+                      ? "bg-cyan-500/25 text-cyan-200 border border-cyan-400/50"
+                      : "bg-slate-900 text-slate-400 border border-slate-700 hover:text-white"
+                  }`}
+                >
+                  Solo n8n ({n8nIdeas.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIdeaFilterMode("all")}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                    ideaFilterMode === "all"
+                      ? "bg-cyan-500/25 text-cyan-200 border border-cyan-400/50"
+                      : "bg-slate-900 text-slate-400 border border-slate-700 hover:text-white"
+                  }`}
+                >
+                  Todas ({projects.length})
+                </button>
+              </div>
+            </div>
+
+            {visibleIdeas.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6">
+                No hay ideas que coincidan con tu búsqueda.
+              </p>
+            ) : (
+              <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                {visibleIdeas.map((proj) => {
+                  const isCurrent = activeProject?.id === proj.id;
+                  const fromN8n = isN8nAutomationIdea(proj);
+                  return (
+                    <div
+                      key={proj.id}
+                      className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition ${
+                        isCurrent
+                          ? "border-cyan-400 bg-cyan-950/35"
+                          : "border-slate-800 bg-slate-900/70 hover:border-slate-600"
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-[10px] font-bold">
+                            {proj.asset_code}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800/80 text-slate-300 text-[10px]">
+                            {fromN8n ? "⚡ Radar n8n" : proj.source_origin || "Manual"}
+                          </span>
+                          {typeof proj.ice_score === "number" && proj.ice_score > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+                              ICE {proj.ice_score.toFixed(1)}
+                            </span>
+                          )}
+                          {isCurrent && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 text-[10px] font-bold">
+                              Activa ahora
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs font-bold text-white leading-snug">
+                          {proj.working_title}
+                        </p>
+                        {proj.context_notes && (
+                          <p className="text-[11px] text-slate-400 line-clamp-1">
+                            {proj.context_notes}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectProject(proj, false);
+                            setShowN8nIdeas(false);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold transition"
+                        >
+                          Seleccionar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={generating}
+                          onClick={() => {
+                            onSelectProject(proj, true);
+                            setShowN8nIdeas(false);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-[11px] font-bold transition disabled:opacity-60"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          Empezar con IA
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Collapsible New Manual Idea Form */}
+        {showManualForm && (
+          <div className="rounded-xl border border-amber-500/35 bg-[#050811] p-3.5 space-y-2.5">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-bold text-slate-300">
+                Título o tema de tu nueva idea manual
+              </span>
+              <input
+                type="text"
+                value={manualTitle}
+                onChange={(e) => setManualTitle(e.target.value)}
+                placeholder="Ej: Cómo automatizar presupuestos en una pyme en 15 minutos"
+                className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-bold text-slate-300">
+                Notas o enfoque (opcional)
+              </span>
+              <textarea
+                rows={2}
+                value={manualNotes}
+                onChange={(e) => setManualNotes(e.target.value)}
+                placeholder="Ej: Incluye un caso real de ahorro de 4 horas semanales y CTA hacia asesoría."
+                className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
+            </label>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={creatingManualIdea || !manualTitle.trim()}
+                onClick={() => void handleSubmitManual(false)}
+                className="px-3 py-1.5 rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition disabled:opacity-50"
+              >
+                {creatingManualIdea ? "Creando..." : "Crear y editar a mano"}
+              </button>
+              <button
+                type="button"
+                disabled={creatingManualIdea || !manualTitle.trim()}
+                onClick={() => void handleSubmitManual(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold transition disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {creatingManualIdea ? "Creando..." : "Crear y Redactar con IA"}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Header + AI Generation Box */}
       <div className="rounded-2xl border border-slate-700/80 bg-slate-900/85 p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">

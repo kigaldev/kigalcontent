@@ -15,7 +15,7 @@ import {
 import { apiClient } from "@/lib/api";
 import { useEngineStore } from "@/store/useEngineStore";
 import { TeleprompterModal } from "@/components/TeleprompterModal";
-import type { CampaignKit, CampaignStepId, ReelItemPayload, TwoColumnScriptBlock } from "@/types/engine";
+import type { CampaignKit, CampaignStepId, ContentProject, ReelItemPayload, TwoColumnScriptBlock } from "@/types/engine";
 import { Step1BlogArticle } from "./Step1BlogArticle";
 import { Step2LinkedInAdapt } from "./Step2LinkedInAdapt";
 import { Step3ReelsProduction } from "./Step3ReelsProduction";
@@ -40,24 +40,31 @@ const WIZARD_STEPS: Array<{ id: CampaignStepId; num: number; shortTitle: string 
 
 export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
   const {
+    projects,
     selectedDetail,
     selectedProjectId,
+    setSelectedProjectId,
     navigateToTool,
     showToast,
   } = useEngineStore(
     useShallow((s) => ({
+      projects: s.projects,
       selectedDetail: s.selectedDetail,
       selectedProjectId: s.selectedProjectId,
+      setSelectedProjectId: s.setSelectedProjectId,
       navigateToTool: s.navigateToTool,
       showToast: s.showToast,
     }))
   );
 
-  const projectId = selectedDetail?.project?.id || selectedProjectId;
+  const projectId = selectedProjectId || selectedDetail?.project?.id;
+  const activeProject =
+    projects.find((p) => p.id === projectId) ?? selectedDetail?.project ?? null;
 
   const [kit, setKit] = useState<CampaignKit | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [creatingManualIdea, setCreatingManualIdea] = useState(false);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [generatingStep, setGeneratingStep] = useState<CampaignStepId | null>(null);
   const [runningAll, setRunningAll] = useState(false);
@@ -143,17 +150,18 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
     }
   };
 
-  const handleGenerateStep = async (step: CampaignStepId) => {
-    if (!projectId) return;
+  const handleGenerateStep = async (step: CampaignStepId, overrideProjectId?: string) => {
+    const targetId = overrideProjectId || projectId;
+    if (!targetId) return;
     setGeneratingStep(step);
     try {
-      if (kit) {
-        await apiClient.updateCampaignKit(projectId, {
+      if (kit && !overrideProjectId) {
+        await apiClient.updateCampaignKit(targetId, {
           article_url: kit.article_url,
           article_payload: kit.article_payload,
         });
       }
-      const res = await apiClient.generateCampaignStep(projectId, {
+      const res = await apiClient.generateCampaignStep(targetId, {
         step,
         instructions: instructionsMap[step] || "",
         reel_count: 3,
@@ -171,6 +179,64 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
       showToast("error", err instanceof Error ? err.message : "Error al generar paso con IA");
     } finally {
       setGeneratingStep(null);
+    }
+  };
+
+  const handleSelectProject = (proj: ContentProject, autoGenerate = false) => {
+    setSelectedProjectId(proj.id);
+    setActiveStepIdx(0);
+    showToast(
+      "info",
+      autoGenerate
+        ? `Idea seleccionada (${proj.asset_code}). Redactando artículo con IA...`
+        : `Idea cargada: ${proj.working_title}`
+    );
+    if (autoGenerate) {
+      void handleGenerateStep("article", proj.id);
+    }
+  };
+
+  const handleCreateManualIdea = async (
+    title: string,
+    notes: string,
+    autoGenerate = false
+  ): Promise<boolean> => {
+    setCreatingManualIdea(true);
+    try {
+      const created = await apiClient.createProject({
+        working_title: title,
+        target_duration: "STANDARD_SHORT",
+        conversion_goal: "EMAIL_LEAD_CAPTURE",
+        tam_classification: "CORE_80",
+        impact: 8.5,
+        confidence: 8.5,
+        ease: 8.5,
+        context_notes: notes,
+        source_origin: "manual",
+        target_platforms: ["LinkedIn", "Instagram", "YouTube", "TikTok"],
+        content_format: "TEXT_AND_VIDEO",
+      });
+      setSelectedProjectId(created.id);
+      await onRefresh();
+      setActiveStepIdx(0);
+      showToast(
+        "success",
+        autoGenerate
+          ? `Idea manual creada (${created.asset_code}). Redactando artículo con IA...`
+          : `Idea manual creada (${created.asset_code}).`
+      );
+      if (autoGenerate) {
+        void handleGenerateStep("article", created.id);
+      }
+      return true;
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "No se pudo crear la idea manual"
+      );
+      return false;
+    } finally {
+      setCreatingManualIdea(false);
     }
   };
 
@@ -370,10 +436,10 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-300 font-mono text-xs font-bold">
-                {selectedDetail?.project?.asset_code || "CAMPAÑA"}
+                {activeProject?.asset_code || "CAMPAÑA"}
               </span>
               <h2 className="text-base sm:text-lg font-bold text-white">
-                {selectedDetail?.project?.working_title || "Fábrica de Contenido en 7 Pasos"}
+                {activeProject?.working_title || "Fábrica de Contenido en 7 Pasos"}
               </h2>
             </div>
             <p className="text-xs text-slate-400 mt-1">
@@ -504,6 +570,11 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
         <>
           {activeStep.id === "article" && (
             <Step1BlogArticle
+              projects={projects}
+              activeProject={activeProject}
+              creatingManualIdea={creatingManualIdea}
+              onSelectProject={handleSelectProject}
+              onCreateManualIdea={handleCreateManualIdea}
               article={kit.article_payload}
               articleSlug={kit.article_slug}
               articleUrl={kit.article_url}
