@@ -1,8 +1,8 @@
-# Railway Production Dockerfile (monorepo root context, self-contained backend/)
+# Railway Production Dockerfile (backend/ build context, mirrors backend/Dockerfile)
 FROM python:3.12-slim AS builder
 WORKDIR /build
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential && rm -rf /var/lib/apt/lists/*
-COPY backend/requirements.txt .
+COPY requirements.txt .
 RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
 
 FROM python:3.12-slim AS runtime
@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libass9 
 RUN addgroup --system app && adduser --system --ingroup app app
 COPY --from=builder /wheels /wheels
 RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
-COPY --chown=app:app backend/ .
+COPY --chown=app:app . .
 RUN mkdir -p /app/media_workspace/raw /app/media_workspace/processed /app/claude-content-engine-skill/.content_engine/memory && \
     chown -R app:app /app
 USER app
