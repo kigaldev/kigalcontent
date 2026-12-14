@@ -989,4 +989,40 @@ export const apiClient = {
       size_bytes: number;
     }>;
   },
+
+  uploadMasterVideo: async (
+    projectId: string,
+    reelId: string,
+    file: File,
+    sourceTool = "claude_code"
+  ) => {
+    const base = getApiBaseUrl();
+    const form = new FormData();
+    form.append("project_id", projectId);
+    form.append("reel_id", reelId);
+    form.append("source_tool", sourceTool);
+    form.append("file", file);
+    const res = await fetch(`${base}/api/v1/media/upload-master`, {
+      method: "POST",
+      body: form,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const err = await res.json();
+        msg = err.detail || msg;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return res.json() as Promise<{
+      master_media_url: string;
+      stream_url: string;
+      filename: string;
+      size_bytes: number;
+      source_tool: string;
+    }>;
+  },
 };

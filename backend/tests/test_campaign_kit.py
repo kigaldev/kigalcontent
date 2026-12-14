@@ -252,5 +252,18 @@ def test_blog_publish_brevo_gmb_connectors_and_raw_upload() -> None:
             )
             assert good_up.status_code == 200, good_up.text
             assert good_up.json()["filename"].endswith(".mp4")
+
+            # External master video upload (Claude Code / Codex) + file stream check
+            ext_up = client.post(
+                "/api/v1/media/upload-master",
+                data={"project_id": pid, "reel_id": "reel-1", "source_tool": "claude_code"},
+                files={"file": ("reel-edited.mp4", b"\x00\x00\x00\x18ftypmp42", "video/mp4")},
+            )
+            assert ext_up.status_code == 200, ext_up.text
+            ext_data = ext_up.json()
+            assert ext_data["source_tool"] == "claude_code"
+            assert ext_data["stream_url"].startswith("/api/v1/media/file/")
+            stream_res = client.get(ext_data["stream_url"])
+            assert stream_res.status_code == 200
         finally:
             client.delete(f"/api/v1/projects/{pid}")

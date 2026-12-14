@@ -253,18 +253,15 @@ _ALLOWED_VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
 _MAX_RAW_VIDEO_BYTES = 500 * 1024 * 1024
 
 
-@router.post("/media/upload-raw")
-async def upload_raw_video_endpoint(
-    project_id: str = Form(...),
-    reel_id: str = Form(default="reel-1"),
-    file: UploadFile = File(...),
-) -> dict[str, Any]:
-    """Upload a raw recorded video directly into workspace/raw for FFmpeg/Whisper editing."""
-    try:
-        parsed_pid = uuid.UUID(project_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail="project_id inválido.") from exc
-
+async def _save_uploaded_video(
+    *,
+    dest_dir: Path,
+    parsed_pid: uuid.UUID,
+    reel_id: str,
+    file: UploadFile,
+    suffix_tag: str = "",
+) -> tuple[Path, str, int]:
+    """Validate and stream an uploaded video file safely into dest_dir."""
     orig_name = Path(file.filename or "video.mp4").name
     ext = Path(orig_name).suffix.lower()
     if ext not in _ALLOWED_VIDEO_EXTS:
@@ -273,13 +270,13 @@ async def upload_raw_video_endpoint(
             detail=f"Formato no permitido ({ext or 'desconocido'}). Usa MP4, MOV, WEBM o MKV.",
         )
 
-    settings = get_settings()
-    raw_dir = (settings.media_workspace_dir / "raw").resolve()
-    raw_dir.mkdir(parents=True, exist_ok=True)
-
+    resolved_dir = dest_dir.resolve()
+    resolved_dir.mkdir(parents=True, exist_ok=True)
     safe_reel = re.sub(r"[^a-zA-Z0-9_-]", "", reel_id)[:24] or "reel-1"
-    dest_name = f"{parsed_pid.hex[:8]}_{safe_reel}_{uuid.uuid4().hex[:6]}{ext}"
-    dest_path = ensure_path_within(raw_dir / dest_name, raw_dir)
+    safe_tag = re.sub(r"[^a-zA-Z0-9_-]", "", suffix_tag)[:16]
+    tag_part = f"_{safe_tag}" if safe_tag else ""
+    dest_name = f"{parsed_pid.hex[:8]}_{safe_reel}{tag_part}_{uuid.uuid4().hex[:6]}{ext}"
+    dest_path = ensure_path_within(resolved_dir / dest_name, resolved_dir)
 
     total = 0
     chunk_size = 1024 * 1024
@@ -297,9 +294,109 @@ async def upload_raw_video_endpoint(
                 out.write(chunk)
     finally:
         await file.close()
+    return dest_path, dest_name, total
 
+
+@router.post("/media/upload-raw")
+async def upload_raw_video_endpoint(
+    project_id: str = Form(...),
+    reel_id: str = Form(default="reel-1"),
+    file: UploadFile = File(...),
+) -> dict[str, Any]:
+    """Upload a raw recorded video directly into workspace/raw for FFmpeg/Whisper editing."""
+    try:
+        parsed_pid = uuid.UUID(project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="project_id inválido.") from exc
+
+    settings = get_settings()
+    dest_path, dest_name, total = await _save_uploaded_video(
+        dest_dir=settings.media_workspace_dir / "raw",
+        parsed_pid=parsed_pid,
+        reel_id=reel_id,
+        file=file,
+    )
     return {
         "raw_media_url": str(dest_path),
         "filename": dest_name,
         "size_bytes": total,
     }
+
+
+@router.post("/media/upload-master")
+async def upload_master_video_endpoint(
+    project_id: str = Form(...),
+    reel_id: str = Form(default="reel-1"),
+    source_tool: str = Form(default="claude_code"),
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Upload an externally edited master video (Claude Code, Codex, etc.) into workspace/processed."""
+    try:
+        parsed_pid = uuid.UUID(project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="project_id inválido.") from exc
+
+    project = (
+        await db.execute(select(ContentProject).where(ContentProject.id == parsed_pid))
+    ).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    clean_source = re.sub(r"[^a-zA-Z0-9_-]", "", source_tool)[:24] or "external"
+    safe_reel = re.sub(r"[^a-zA-Z0-9_-]", "", reel_id)[:24] or "reel-1"
+    settings = get_settings()
+    dest_path, dest_name, total = await _save_uploaded_video(
+        dest_dir=settings.media_workspace_dir / "processed",
+        parsed_pid=parsed_pid,
+        reel_id=safe_reel,
+        file=file,
+        suffix_tag=clean_source,
+    )
+
+    asset = VideoAsset(
+        project_id=parsed_pid,
+        raw_media_url=str(dest_path),
+        master_media_url=str(dest_path),
+        qc_passed=True,
+        qc_report={
+            "source": clean_source,
+            "reel_id": safe_reel,
+            "external_edit": True,
+            "size_bytes": total,
+        },
+    )
+    db.add(asset)
+    if project.current_state in {
+        FSMState.CAPTURED.value,
+        FSMState.RESEARCHED_TRIAGED.value,
+        FSMState.SCRIPTED_PACKAGED.value,
+        FSMState.HITL_PENDING_PRODUCTION.value,
+    }:
+        project.current_state = FSMState.PRODUCED_VALIDATED.value
+    await db.commit()
+
+    return {
+        "master_media_url": str(dest_path),
+        "stream_url": f"/api/v1/media/file/{dest_name}",
+        "filename": dest_name,
+        "size_bytes": total,
+        "source_tool": clean_source,
+    }
+
+
+@router.get("/media/file/{filename}")
+async def serve_processed_media_file(filename: str):
+    """Stream an edited master video stored inside media_workspace/processed."""
+    clean_name = Path(filename).name
+    if clean_name != filename:
+        raise HTTPException(status_code=400, detail="Nombre de archivo inválido.")
+    settings = get_settings()
+    processed_dir = (settings.media_workspace_dir / "processed").resolve()
+    try:
+        safe_path = ensure_path_within(processed_dir / clean_name, processed_dir)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Ruta de archivo no permitida.") from exc
+    if not safe_path.exists() or not safe_path.is_file():
+        raise HTTPException(status_code=404, detail="Archivo de vídeo no encontrado.")
+    return FileResponse(safe_path, media_type="video/mp4", filename=clean_name)

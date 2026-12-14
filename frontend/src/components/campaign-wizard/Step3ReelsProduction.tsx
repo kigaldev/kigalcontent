@@ -8,14 +8,23 @@ import {
   Film,
   Scissors,
   Sparkles,
+  Terminal,
   Tv,
   Upload,
 } from "lucide-react";
 import { apiClient, getApiBaseUrl } from "@/lib/api";
+import {
+  buildExternalReelEditPrompt,
+  type VideoEditEngineOption,
+} from "@/lib/externalAiPrompts";
 import type { MediaQCReport, ReelItemPayload } from "@/types/engine";
 
 interface Step3ReelsProductionProps {
   projectId: string;
+  projectTitle?: string;
+  assetCode?: string;
+  creatorName?: string;
+  niche?: string;
   reels: ReelItemPayload[];
   generating: boolean;
   syncing: boolean;
@@ -32,6 +41,10 @@ interface Step3ReelsProductionProps {
 
 export function Step3ReelsProduction({
   projectId,
+  projectTitle = "Proyecto KigalContent",
+  assetCode = "REEL",
+  creatorName = "Kike Gallego",
+  niche = "Automatización e IA aplicada a pymes",
   reels,
   generating,
   syncing,
@@ -48,7 +61,10 @@ export function Step3ReelsProduction({
   const [activeIdx, setActiveIdx] = useState(0);
   const [copyPlatform, setCopyPlatform] = useState<"instagram" | "tiktok" | "youtube">("instagram");
   const [uploading, setUploading] = useState(false);
+  const [uploadingMaster, setUploadingMaster] = useState(false);
   const [processing, setProcessing] = useState(false);
+  const [videoEngine, setVideoEngine] = useState<VideoEditEngineOption>("ffmpeg_whisper");
+  const [sourceTool, setSourceTool] = useState<"claude_code" | "codex">("claude_code");
   const [lastQc, setLastQc] = useState<MediaQCReport | null>(null);
 
   const safeIdx = Math.min(activeIdx, Math.max(0, reels.length - 1));
@@ -95,6 +111,8 @@ export function Step3ReelsProduction({
       setLastQc(report);
       updateCurrentReel({
         master_media_url: report.master_media_url,
+        kigalcontent_master_media_url: report.master_media_url,
+        selected_video_version: "kigalcontent",
         qc_status: report.qc_passed ? "READY" : "WARNING",
         measured_lufs: report.measured_lufs,
         silences_trimmed: report.silences_trimmed,
@@ -108,6 +126,55 @@ export function Step3ReelsProduction({
     } finally {
       setProcessing(false);
     }
+  };
+
+  const handleUploadExternalMaster = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !currentReel) return;
+    setUploadingMaster(true);
+    try {
+      const uploaded = await apiClient.uploadMasterVideo(
+        projectId,
+        currentReel.reel_id,
+        file,
+        sourceTool
+      );
+      updateCurrentReel({
+        master_media_url: uploaded.master_media_url,
+        external_master_media_url: uploaded.master_media_url,
+        external_stream_url: uploaded.stream_url,
+        external_source_tool: sourceTool,
+        selected_video_version: "external",
+        qc_status: "READY",
+      });
+      onToast(
+        "success",
+        `Vídeo editado con ${sourceTool === "codex" ? "Codex" : "Claude Code"} subido y seleccionado como versión activa.`
+      );
+    } catch (err) {
+      onToast("error", err instanceof Error ? err.message : "Error al subir el vídeo editado");
+    } finally {
+      setUploadingMaster(false);
+    }
+  };
+
+  const handleSelectVideoVersion = (version: "kigalcontent" | "external") => {
+    if (!currentReel) return;
+    const chosenUrl =
+      version === "external"
+        ? currentReel.external_master_media_url
+        : currentReel.kigalcontent_master_media_url || currentReel.master_media_url;
+    if (!chosenUrl) return;
+    updateCurrentReel({
+      selected_video_version: version,
+      master_media_url: chosenUrl,
+    });
+    onToast(
+      "info",
+      version === "external"
+        ? "Seleccionada la versión externa (Claude Code / Codex) para continuar."
+        : "Seleccionada la versión automática de KigalContent."
+    );
   };
 
   return (
@@ -285,24 +352,183 @@ export function Step3ReelsProduction({
                 {processing ? "Editando con FFmpeg + Whisper..." : "Editar Vídeo Automáticamente"}
               </button>
 
-              {(lastQc || currentReel.master_media_url) && (
-                <div className="rounded-xl bg-emerald-950/35 border border-emerald-500/40 p-3 text-xs space-y-1.5">
-                  <p className="font-bold text-emerald-300">✓ Vídeo editado en 9:16 listo</p>
-                  {lastQc && (
+              {(lastQc || currentReel.master_media_url || currentReel.external_stream_url) && (
+                <div className="rounded-xl bg-emerald-950/35 border border-emerald-500/40 p-3 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-emerald-300">✓ Vídeo editado en 9:16 listo</p>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
+                      {currentReel.selected_video_version === "external"
+                        ? `Versión: ${currentReel.external_source_tool === "codex" ? "Codex" : "Claude Code"}`
+                        : "Versión: KigalContent IA"}
+                    </span>
+                  </div>
+                  {lastQc && currentReel.selected_video_version !== "external" && (
                     <p className="text-slate-300">
                       Silencios recortados: {lastQc.silences_trimmed} · Sonoridad: {lastQc.measured_lufs} LUFS
                     </p>
                   )}
+
+                  {/* Comparador si hay ambas versiones o enlace directo */}
+                  {(currentReel.kigalcontent_master_media_url || lastQc) &&
+                    currentReel.external_master_media_url && (
+                      <div className="grid grid-cols-2 gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectVideoVersion("kigalcontent")}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                            currentReel.selected_video_version !== "external"
+                              ? "bg-emerald-500 text-slate-950 border-emerald-300"
+                              : "bg-slate-900 text-slate-300 border-slate-700 hover:text-white"
+                          }`}
+                        >
+                          Usar KigalContent
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectVideoVersion("external")}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                            currentReel.selected_video_version === "external"
+                              ? "bg-violet-500 text-white border-violet-300"
+                              : "bg-slate-900 text-slate-300 border-slate-700 hover:text-white"
+                          }`}
+                        >
+                          Usar Claude / Codex
+                        </button>
+                      </div>
+                    )}
+
+                  {currentReel.external_stream_url &&
+                    currentReel.selected_video_version === "external" && (
+                      <video
+                        controls
+                        src={`${getApiBaseUrl()}${currentReel.external_stream_url}`}
+                        className="w-full max-h-60 rounded-lg border border-slate-700 bg-black"
+                      />
+                    )}
+
                   <a
-                    href={`${getApiBaseUrl()}/api/v1/media/${projectId}/master-file`}
+                    href={
+                      currentReel.external_stream_url &&
+                      currentReel.selected_video_version === "external"
+                        ? `${getApiBaseUrl()}${currentReel.external_stream_url}`
+                        : `${getApiBaseUrl()}/api/v1/media/${projectId}/master-file`
+                    }
                     target="_blank"
                     rel="noreferrer"
                     className="inline-block text-cyan-300 font-semibold underline"
                   >
-                    Descargar vídeo editado (.mp4)
+                    Descargar vídeo elegido (.mp4)
                   </a>
                 </div>
               )}
+            </div>
+
+            {/* External AI Video Edit Export & Re-import (Claude Code / Codex) */}
+            <div className="rounded-2xl border border-violet-500/45 bg-slate-900/90 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Terminal className="w-4 h-4 text-violet-400" />
+                  Editar con tu Claude Code / Codex (0 € API)
+                </h4>
+                <span className="px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-400/35 text-[10px] font-bold text-violet-200">
+                  3 Agentes + Skills
+                </span>
+              </div>
+              <p className="text-xs text-slate-300">
+                Copia el prompt completo (con el equipo de 3 agentes, skills y herramientas) para editar este Reel en Claude Code o Codex, y vuelve a subir aquí el `.mp4` que más te guste.
+              </p>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: "ffmpeg_whisper", label: "FFmpeg + Whisper" },
+                    { id: "hyperframes", label: "HyperFrames" },
+                    { id: "remotion", label: "Remotion" },
+                  ] as const
+                ).map((eng) => (
+                  <button
+                    key={eng.id}
+                    type="button"
+                    onClick={() => setVideoEngine(eng.id)}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${
+                      videoEngine === eng.id
+                        ? "bg-violet-500 text-white border-violet-300"
+                        : "bg-[#050811] text-slate-300 border-slate-700 hover:text-white"
+                    }`}
+                  >
+                    {eng.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onCopy(
+                    `reel-ext-prompt-${safeIdx}`,
+                    buildExternalReelEditPrompt({
+                      reel: currentReel,
+                      projectTitle,
+                      assetCode,
+                      creatorName,
+                      niche,
+                      engine: videoEngine,
+                    }),
+                    "Prompt multiagente de vídeo para Claude Code / Codex"
+                  )
+                }
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-violet-500 hover:bg-violet-400 text-white text-xs font-bold transition"
+              >
+                {copiedKey === `reel-ext-prompt-${safeIdx}` ? (
+                  <Check className="w-4 h-4" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
+                Copiar Prompt para Claude Code / Codex
+              </button>
+
+              <div className="pt-2 border-t border-slate-800 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-slate-300">
+                    ¿Ya tienes el vídeo editado? Súbelo aquí:
+                  </span>
+                  <div className="inline-flex rounded-md bg-[#050811] border border-slate-700 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSourceTool("claude_code")}
+                      className={`px-2 py-0.5 rounded font-bold ${
+                        sourceTool === "claude_code" ? "bg-violet-500 text-white" : "text-slate-400"
+                      }`}
+                    >
+                      Claude Code
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSourceTool("codex")}
+                      className={`px-2 py-0.5 rounded font-bold ${
+                        sourceTool === "codex" ? "bg-sky-500 text-slate-950" : "text-slate-400"
+                      }`}
+                    >
+                      Codex
+                    </button>
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-violet-500/45 hover:border-violet-400 bg-[#050811] px-4 py-3 cursor-pointer text-xs font-semibold text-violet-100 transition">
+                  <Upload className="w-4 h-4 text-violet-400" />
+                  <span>
+                    {uploadingMaster
+                      ? "Subiendo vídeo final..."
+                      : `Subir Vídeo Final (${sourceTool === "codex" ? "Codex" : "Claude Code"})`}
+                  </span>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mkv"
+                    onChange={(e) => void handleUploadExternalMaster(e)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
             </div>
 
             <div className="rounded-2xl border border-slate-700/80 bg-slate-900/85 p-5 space-y-3">

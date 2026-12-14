@@ -764,6 +764,11 @@ export interface ReelItemPayload {
   youtube_shorts_description: string;
   raw_media_url?: string;
   master_media_url?: string;
+  kigalcontent_master_media_url?: string;
+  external_master_media_url?: string;
+  external_stream_url?: string;
+  external_source_tool?: "claude_code" | "codex" | "external";
+  selected_video_version?: "kigalcontent" | "external";
   qc_status?: string;
   measured_lufs?: number | null;
   silences_trimmed?: number | null;

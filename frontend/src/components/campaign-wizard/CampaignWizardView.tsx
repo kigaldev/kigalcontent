@@ -7,12 +7,14 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Copy,
   RefreshCw,
   Save,
   Sparkles,
   Zap,
 } from "lucide-react";
 import { apiClient } from "@/lib/api";
+import { buildExternalStepPrompt } from "@/lib/externalAiPrompts";
 import { useEngineStore } from "@/store/useEngineStore";
 import { TeleprompterModal } from "@/components/TeleprompterModal";
 import type { CampaignKit, CampaignStepId, ContentProject, ReelItemPayload, TwoColumnScriptBlock } from "@/types/engine";
@@ -45,6 +47,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
     projects,
     selectedDetail,
     selectedProjectId,
+    creatorProfile,
     setSelectedProjectId,
     navigateToTool,
     showToast,
@@ -53,6 +56,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
       projects: s.projects,
       selectedDetail: s.selectedDetail,
       selectedProjectId: s.selectedProjectId,
+      creatorProfile: s.creatorProfile,
       setSelectedProjectId: s.setSelectedProjectId,
       navigateToTool: s.navigateToTool,
       showToast: s.showToast,
@@ -62,6 +66,9 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
   const projectId = selectedProjectId || selectedDetail?.project?.id;
   const activeProject =
     projects.find((p) => p.id === projectId) ?? selectedDetail?.project ?? null;
+  const creatorName = creatorProfile?.name || "Kike Gallego";
+  const creatorNiche = creatorProfile?.niche || "Digitalización, automatización e IA aplicada a pymes";
+  const creatorIcp = creatorProfile?.ideal_customer_profile || "Dueños y gerentes de pymes";
 
   const [kit, setKit] = useState<CampaignKit | null>(null);
   const [loading, setLoading] = useState(false);
@@ -466,6 +473,39 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={!kit}
+              onClick={() => {
+                if (!kit) return;
+                const promptText = buildExternalStepPrompt({
+                  step: activeStep.id,
+                  kit,
+                  projectTitle: activeProject?.working_title || "Campaña KigalContent",
+                  assetCode: activeProject?.asset_code || "KC",
+                  creatorName,
+                  niche: creatorNiche,
+                  icp: creatorIcp,
+                  twitterMode,
+                  threadCount: twitterThreadCount,
+                });
+                void handleCopy(
+                  `ext-step-${activeStep.id}`,
+                  promptText,
+                  `Prompt con agentes y skills (Paso ${activeStep.num})`
+                );
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 text-violet-200 font-bold text-xs transition disabled:opacity-50"
+              title="Copia un prompt con agentes, skills y herramientas para usarlo en tu cuenta gratuita/web de Claude, ChatGPT, Gemini o Codex"
+            >
+              {copiedKey === `ext-step-${activeStep.id}` ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              Prompt Claude / ChatGPT / Codex
+            </button>
+
+            <button
+              type="button"
               disabled={runningAll || loading}
               onClick={() => void handleGenerateAllSteps()}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-bold text-xs transition shadow disabled:opacity-60"
@@ -629,6 +669,10 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
           {activeStep.id === "reels" && (
             <Step3ReelsProduction
               projectId={projectId}
+              projectTitle={activeProject?.working_title || "Campaña KigalContent"}
+              assetCode={activeProject?.asset_code || "REEL"}
+              creatorName={creatorName}
+              niche={creatorNiche}
               reels={kit.reels_payload}
               generating={generatingStep === "reels"}
               syncing={syncingSocial}
