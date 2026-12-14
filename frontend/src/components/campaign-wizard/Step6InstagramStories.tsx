@@ -49,7 +49,7 @@ export function Step6InstagramStories({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-fuchsia-300">
-              Paso 6 de 7 · Stories de Instagram (Interacción + Clics)
+              Paso 6 de 8 · Stories de Instagram (Interacción + Clics)
             </span>
             <h3 className="text-lg font-bold text-white mt-0.5 flex items-center gap-2">
               <Smartphone className="w-5 h-5 text-fuchsia-400" />
@@ -96,7 +96,94 @@ export function Step6InstagramStories({
           Pulsa &ldquo;Generar 3–5 Stories&rdquo; para preparar la secuencia interactiva.
         </div>
       ) : (
-        <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="space-y-5">
+          {/* Visual 9:16 Stories Preview Strip */}
+          <div className="rounded-2xl border border-slate-700/80 bg-slate-900/85 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-fuchsia-300">
+                Vista Previa 9:16 · Cómo se verán en Instagram
+              </h4>
+              <span className="text-[11px] text-slate-400">
+                {stories.length} Stories en secuencia
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {stories.map((st, idx) => {
+                const isPoll = st.story_type === "POLL";
+                const isLink = st.story_type === "CTA_LINK";
+                return (
+                  <div
+                    key={`preview-${st.story_number || idx}`}
+                    className="aspect-[9/14] rounded-2xl border border-slate-700 bg-gradient-to-b from-[#0f172a] via-[#131d36] to-[#050811] p-3 flex flex-col justify-between shadow-lg relative overflow-hidden"
+                  >
+                    {/* Top Story Progress Bars */}
+                    <div className="space-y-2">
+                      <div className="flex gap-1">
+                        {stories.map((_, barIdx) => (
+                          <span
+                            key={barIdx}
+                            className={`h-0.5 flex-1 rounded-full ${
+                              barIdx <= idx ? "bg-white" : "bg-white/25"
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-slate-300">
+                        <span className="font-bold">kigaldev</span>
+                        <span>Story {st.story_number}</span>
+                      </div>
+                    </div>
+
+                    {/* Center Text Overlay */}
+                    <div className="my-auto py-2 text-center space-y-2">
+                      <p className="inline-block rounded-xl bg-black/55 border border-white/15 px-2.5 py-2 text-[11px] font-bold text-white leading-snug">
+                        {st.on_screen_text}
+                      </p>
+
+                      {isPoll && (
+                        <div className="rounded-xl bg-white text-slate-900 p-2 shadow space-y-1 text-left">
+                          <p className="text-[10px] font-extrabold text-center text-slate-950">
+                            {st.poll_question || "Encuesta"}
+                          </p>
+                          {(st.poll_options ?? []).slice(0, 3).map((opt, oIdx) => (
+                            <div
+                              key={oIdx}
+                              className="rounded-md bg-slate-100 border border-slate-200 px-2 py-1 text-[9px] font-semibold text-slate-800 truncate"
+                            >
+                              {opt}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {isLink && (
+                        <div className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[10px] font-extrabold text-sky-600 shadow">
+                          <Link2 className="w-3 h-3" />
+                          <span>{st.link_sticker_label || "Leer artículo"}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCopy(
+                          `step6-s-${idx}`,
+                          st.on_screen_text,
+                          `Texto Story ${st.story_number}`
+                        )
+                      }
+                      className="w-full py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white transition"
+                    >
+                      {copiedKey === `step6-s-${idx}` ? "✓ Copiado" : "Copiar texto"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
           {stories.map((st, idx) => {
             const isPoll = st.story_type === "POLL";
             const isLink = st.story_type === "CTA_LINK";
@@ -198,6 +285,7 @@ export function Step6InstagramStories({
               </div>
             );
           })}
+          </div>
         </div>
       )}
     </div>

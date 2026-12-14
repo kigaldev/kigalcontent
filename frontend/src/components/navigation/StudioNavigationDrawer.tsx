@@ -132,8 +132,8 @@ export function StudioNavigationDrawer({
         items: [
           {
             id: "campaign-wizard",
-            title: "Fábrica 7 Pasos (Predeterminada)",
-            description: "Artículo web, LinkedIn, 3 Reels, Carrusel, Email, Stories y Google",
+            title: "Fábrica 8 Pasos (Predeterminada)",
+            description: "Artículo web, LinkedIn, Reels, Carrusel, Email, Stories, Google y X",
             icon: Sparkles,
             tab: "campaign-wizard",
             badge: "PRINCIPAL",

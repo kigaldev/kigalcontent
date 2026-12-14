@@ -1162,6 +1162,7 @@ class CampaignKitResponse(BaseModel):
     email_payload: dict[str, Any] = Field(default_factory=dict)
     stories_payload: list[dict[str, Any]] = Field(default_factory=list)
     gmb_payload: dict[str, Any] = Field(default_factory=dict)
+    twitter_payload: dict[str, Any] = Field(default_factory=dict)
     updated_at: datetime | None = None
 
 
@@ -1176,14 +1177,17 @@ class CampaignKitUpdateRequest(BaseModel):
     email_payload: dict[str, Any] | None = None
     stories_payload: list[dict[str, Any]] | None = None
     gmb_payload: dict[str, Any] | None = None
+    twitter_payload: dict[str, Any] | None = None
 
 
 class CampaignStepGenerateRequest(BaseModel):
-    step: Literal["article", "linkedin", "reels", "carousel", "email", "stories", "gmb"]
+    step: Literal["article", "linkedin", "reels", "carousel", "email", "stories", "gmb", "twitter"]
     instructions: str = ""
     reel_count: int = Field(default=3, ge=2, le=3)
     story_count: int = Field(default=4, ge=3, le=5)
     slide_count: int = Field(default=7, ge=5, le=10)
+    twitter_mode: Literal["single", "thread"] = "thread"
+    thread_count: int = Field(default=3, ge=2, le=3)
 
 
 class PublishBlogWebRequest(BaseModel):

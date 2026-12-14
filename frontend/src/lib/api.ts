@@ -897,6 +897,8 @@ export const apiClient = {
       reel_count?: number;
       story_count?: number;
       slide_count?: number;
+      twitter_mode?: "single" | "thread";
+      thread_count?: number;
     }
   ) =>
     requestJson<{

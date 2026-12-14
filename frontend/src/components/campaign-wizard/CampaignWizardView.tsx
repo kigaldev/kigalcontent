@@ -23,6 +23,7 @@ import { Step4InstagramCarousel } from "./Step4InstagramCarousel";
 import { Step5EmailNewsletter } from "./Step5EmailNewsletter";
 import { Step6InstagramStories } from "./Step6InstagramStories";
 import { Step7GoogleBusiness } from "./Step7GoogleBusiness";
+import { Step8TwitterX } from "./Step8TwitterX";
 
 interface CampaignWizardViewProps {
   onRefresh: () => Promise<void>;
@@ -36,6 +37,7 @@ const WIZARD_STEPS: Array<{ id: CampaignStepId; num: number; shortTitle: string 
   { id: "email", num: 5, shortTitle: "Email" },
   { id: "stories", num: 6, shortTitle: "Stories IG" },
   { id: "gmb", num: 7, shortTitle: "Google Maps" },
+  { id: "twitter", num: 8, shortTitle: "X / Twitter" },
 ];
 
 export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
@@ -75,6 +77,8 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
   const [publishingGmb, setPublishingGmb] = useState(false);
   const [syncingSocial, setSyncingSocial] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [twitterMode, setTwitterMode] = useState<"single" | "thread">("thread");
+  const [twitterThreadCount, setTwitterThreadCount] = useState<2 | 3>(3);
   const [instructionsMap, setInstructionsMap] = useState<Record<CampaignStepId, string>>({
     article: "",
     linkedin: "",
@@ -83,6 +87,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
     email: "",
     stories: "",
     gmb: "",
+    twitter: "",
   });
   const [teleprompterReel, setTeleprompterReel] = useState<ReelItemPayload | null>(null);
 
@@ -140,6 +145,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
         email_payload: target.email_payload,
         stories_payload: target.stories_payload,
         gmb_payload: target.gmb_payload,
+        twitter_payload: target.twitter_payload,
       });
       setKit(saved);
       showToast("success", "Cambios guardados.");
@@ -150,7 +156,11 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
     }
   };
 
-  const handleGenerateStep = async (step: CampaignStepId, overrideProjectId?: string) => {
+  const handleGenerateStep = async (
+    step: CampaignStepId,
+    overrideProjectId?: string,
+    overrideTwitter?: { mode: "single" | "thread"; count: 2 | 3 }
+  ) => {
     const targetId = overrideProjectId || projectId;
     if (!targetId) return;
     setGeneratingStep(step);
@@ -167,6 +177,8 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
         reel_count: 3,
         story_count: 4,
         slide_count: 7,
+        twitter_mode: overrideTwitter?.mode ?? twitterMode,
+        thread_count: overrideTwitter?.count ?? twitterThreadCount,
       });
       setKit(res.kit);
       showToast(
@@ -253,11 +265,13 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
           reel_count: 3,
           story_count: 4,
           slide_count: 7,
+          twitter_mode: twitterMode,
+          thread_count: twitterThreadCount,
         });
         setKit(res.kit);
       }
       setActiveStepIdx(0);
-      showToast("success", "🎉 Los 7 pasos de la campaña han sido generados desde la idea.");
+      showToast("success", "🎉 Los 8 pasos de la campaña han sido generados desde la idea.");
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Error durante la generación automática");
     } finally {
@@ -423,6 +437,8 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
         return Boolean(kit.stories_payload?.length);
       case "gmb":
         return Boolean(kit.gmb_payload?.summary_text);
+      case "twitter":
+        return Boolean(kit.twitter_payload?.tweets?.some((t) => t.trim()));
     }
   };
 
@@ -430,7 +446,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
 
   return (
     <div className="space-y-5">
-      {/* Guided Top Bar & 7-Step Stepper */}
+      {/* Guided Top Bar & 8-Step Stepper */}
       <div className="rounded-2xl border border-slate-700/80 bg-slate-900/90 p-4 sm:p-5 space-y-4 shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -439,11 +455,11 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
                 {activeProject?.asset_code || "CAMPAÑA"}
               </span>
               <h2 className="text-base sm:text-lg font-bold text-white">
-                {activeProject?.working_title || "Fábrica de Contenido en 7 Pasos"}
+                {activeProject?.working_title || "Fábrica de Contenido en 8 Pasos"}
               </h2>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Sigue los 7 pasos en orden o pulsa &ldquo;Generar todo automáticamente&rdquo; para crear el pack completo en minutos.
+              Sigue los 8 pasos en orden o pulsa &ldquo;Generar los 8 Pasos Automáticamente&rdquo; para crear el pack completo en minutos.
             </p>
           </div>
 
@@ -455,7 +471,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-bold text-xs transition shadow disabled:opacity-60"
             >
               <Zap className="w-3.5 h-3.5" />
-              {runningAll ? "Generando los 7 pasos..." : "Generar los 7 Pasos Automáticamente"}
+              {runningAll ? "Generando los 8 pasos..." : "Generar los 8 Pasos Automáticamente"}
             </button>
 
             <button
@@ -470,8 +486,8 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
           </div>
         </div>
 
-        {/* 7 Step Pill Stepper */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+        {/* 8 Step Pill Stepper */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
           {WIZARD_STEPS.map((st, idx) => {
             const selected = idx === activeStepIdx;
             const done = isStepDone(st.id);
@@ -514,10 +530,10 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
           </div>
           <div className="space-y-1">
             <h3 className="text-base font-bold text-white">
-              Elige o crea una idea para empezar los 7 pasos
+              Elige o crea una idea para empezar los 8 pasos
             </h3>
             <p className="text-xs text-slate-400 max-w-md mx-auto">
-              Selecciona un proyecto en el selector superior o crea una nueva idea en el Tablero de Contenido para generar tu artículo, LinkedIn, Reels, Carrusel, Email, Stories y Google My Business.
+              Selecciona un proyecto en el selector superior o crea una nueva idea en el Tablero de Contenido para generar tu artículo, LinkedIn, Reels, Carrusel, Email, Stories, Google y Twitter/X.
             </p>
           </div>
           <button
@@ -689,6 +705,32 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
             />
           )}
 
+          {activeStep.id === "twitter" && (
+            <Step8TwitterX
+              twitter={kit.twitter_payload ?? {}}
+              articleUrl={kit.article_url}
+              twitterMode={twitterMode}
+              threadCount={twitterThreadCount}
+              generating={generatingStep === "twitter"}
+              copiedKey={copiedKey}
+              instructions={instructionsMap.twitter}
+              onChangeMode={(m, c) => {
+                setTwitterMode(m);
+                setTwitterThreadCount(c);
+              }}
+              onChangeInstructions={(v) => setInstructionsMap((p) => ({ ...p, twitter: v }))}
+              onChangeTwitter={(next) => setKit({ ...kit, twitter_payload: next })}
+              onGenerate={(m, c) =>
+                void handleGenerateStep(
+                  "twitter",
+                  undefined,
+                  m && c ? { mode: m, count: c } : undefined
+                )
+              }
+              onCopy={(k, t, l) => void handleCopy(k, t, l)}
+            />
+          )}
+
           {/* Bottom Stepper Navigation */}
           <div className="flex items-center justify-between rounded-2xl border border-slate-700/80 bg-slate-900/85 px-4 py-3">
             <button
@@ -702,7 +744,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
             </button>
 
             <span className="text-xs font-semibold text-slate-400">
-              Paso {activeStep.num} de 7 · {activeStep.shortTitle}
+              Paso {activeStep.num} de 8 · {activeStep.shortTitle}
             </span>
 
             {activeStepIdx < WIZARD_STEPS.length - 1 ? (

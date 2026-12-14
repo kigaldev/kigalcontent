@@ -77,6 +77,7 @@ async def init_db() -> None:
             ("creator_profiles", "strategic_goals", "JSON DEFAULT '[]'"),
             ("creator_profiles", "communication_style", "VARCHAR(120) DEFAULT ''"),
             ("creator_profiles", "visual_style", "VARCHAR(120) DEFAULT ''"),
+            ("campaign_kits", "twitter_payload", "JSON DEFAULT '{}'"),
         ]
         for table, col, col_type in columns_to_add:
             try:

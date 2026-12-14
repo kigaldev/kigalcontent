@@ -515,10 +515,10 @@ export function WebEmailGmbSettingsSection({
             <MapPin className="w-5 h-5 text-emerald-400" />
             <div>
               <h3 className="text-sm font-bold text-white">
-                3. Google My Business (Paso 7 · Novedades)
+                3. Google My Business (Paso 7 · Make.com gratis recomendado)
               </h3>
               <p className="text-xs text-slate-300">
-                Recomendado: importa el flujo de n8n (conecta tu cuenta de Google en 2 clics) y pega aquí la URL del Webhook.
+                Google restringe la API directa en proyectos propios. Recomendado: crea en <strong>Make.com</strong> (gratis) un escenario <code>Custom Webhook → Google Business Profile (Create a Local Post)</code> y pega aquí tu URL Webhook.
               </p>
             </div>
           </div>
@@ -558,13 +558,13 @@ export function WebEmailGmbSettingsSection({
           </div>
           <div>
             <label className="block text-[11px] font-bold text-slate-300 mb-1">
-              Google Location ID (accounts/.../locations/...) o URL Webhook n8n
+              URL Webhook Make.com (recomendado) o Location ID Google
             </label>
             <input
               type="text"
               value={gmbTarget}
               onChange={(e) => setGmbTarget(e.target.value)}
-              placeholder="accounts/123/locations/456 o https://tu-n8n.com/webhook/gmb"
+              placeholder="https://hook.eu2.make.com/tu-webhook-gmb"
               className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3 py-2 text-xs font-mono text-emerald-200"
             />
           </div>

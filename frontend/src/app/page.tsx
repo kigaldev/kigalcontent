@@ -124,9 +124,9 @@ const TOOL_META: Record<ActiveStudioTab, ToolMeta> = {
     icon: KanbanSquare,
   },
   "campaign-wizard": {
-    title: "Fábrica de Contenido (7 Pasos)",
+    title: "Fábrica de Contenido (8 Pasos)",
     description:
-      "Crea el artículo SEO/GEO/AEO de tu web y transfórmalo paso a paso en LinkedIn, Reels, Carrusel, Email, Stories y Google My Business.",
+      "Crea el artículo SEO/GEO/AEO de tu web y transfórmalo paso a paso en LinkedIn, Reels, Carrusel, Email, Stories, Google y Twitter/X.",
     icon: Sparkles,
   },
   "script-studio": {

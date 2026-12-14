@@ -100,6 +100,30 @@ def test_seven_step_campaign_kit_generation_and_constraints() -> None:
             assert gmb["word_count"] < 1500
             assert article_url in gmb["summary_text"]
 
+            # Step 8a: Twitter single tweet (1 tweet <= 280 chars with link)
+            tw_single_res = client.post(
+                f"/api/v1/projects/{pid}/campaign-kit/generate",
+                json={"step": "twitter", "twitter_mode": "single"},
+            )
+            assert tw_single_res.status_code == 200, tw_single_res.text
+            tw_single = tw_single_res.json()["kit"]["twitter_payload"]
+            assert tw_single["mode"] == "single"
+            assert len(tw_single["tweets"]) == 1
+            assert len(tw_single["tweets"][0]) <= 280
+            assert article_url in tw_single["tweets"][0]
+
+            # Step 8b: Twitter 3-tweet thread (each <= 280 chars, link in last tweet)
+            tw_thread_res = client.post(
+                f"/api/v1/projects/{pid}/campaign-kit/generate",
+                json={"step": "twitter", "twitter_mode": "thread", "thread_count": 3},
+            )
+            assert tw_thread_res.status_code == 200, tw_thread_res.text
+            tw_thread = tw_thread_res.json()["kit"]["twitter_payload"]
+            assert tw_thread["mode"] == "thread"
+            assert len(tw_thread["tweets"]) == 3
+            assert all(len(t) <= 280 for t in tw_thread["tweets"])
+            assert article_url in tw_thread["tweets"][-1]
+
             # Sync LinkedIn & Carousel into SocialPost
             sync_li = client.post(
                 f"/api/v1/projects/{pid}/campaign-kit/sync-social",

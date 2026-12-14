@@ -111,6 +111,19 @@ def _propagate_article_url(kit: CampaignKit, url: str) -> None:
         gmb["word_count"] = len(gmb["summary_text"].split())
         kit.gmb_payload = gmb
 
+    if kit.twitter_payload:
+        tw = dict(kit.twitter_payload)
+        old_url = str(tw.get("article_url") or "")
+        tweets = [str(t) for t in (tw.get("tweets") or []) if str(t).strip()]
+        if tweets:
+            if old_url and old_url in tweets[-1]:
+                tweets[-1] = tweets[-1].replace(old_url, url)[:280]
+            elif url not in tweets[-1] and len(tweets[-1]) + len(url) + 1 <= 280:
+                tweets[-1] = f"{tweets[-1]}\n{url}"
+            tw["tweets"] = tweets
+        tw["article_url"] = url
+        kit.twitter_payload = tw
+
 
 @router.get("/projects/{project_id}/campaign-kit", response_model=CampaignKitResponse)
 async def get_campaign_kit(
@@ -161,6 +174,12 @@ async def update_campaign_kit(
         gmb["char_count"] = len(summary)
         gmb["word_count"] = len(summary.split())
         kit.gmb_payload = gmb
+    if body.twitter_payload is not None:
+        tw = dict(body.twitter_payload)
+        tweets = [str(t)[:280] for t in (tw.get("tweets") or [])]
+        tw["tweets"] = tweets
+        tw["thread_count"] = len(tweets)
+        kit.twitter_payload = tw
 
     await db.commit()
     await db.refresh(kit)
@@ -190,6 +209,8 @@ async def generate_campaign_kit_step(
         reel_count=body.reel_count,
         story_count=body.story_count,
         slide_count=body.slide_count,
+        twitter_mode=body.twitter_mode,
+        thread_count=body.thread_count,
     )
 
     if body.step == "article":
@@ -213,6 +234,8 @@ async def generate_campaign_kit_step(
         kit.stories_payload = generated
     elif body.step == "gmb":
         kit.gmb_payload = generated
+    elif body.step == "twitter":
+        kit.twitter_payload = generated
 
     await db.commit()
     await db.refresh(kit)

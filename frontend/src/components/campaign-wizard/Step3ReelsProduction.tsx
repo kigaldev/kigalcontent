@@ -116,7 +116,7 @@ export function Step3ReelsProduction({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
-              Paso 3 de 7 · Vídeo Vertical (IG, TikTok &amp; YouTube Shorts)
+              Paso 3 de 8 · Vídeo Vertical (IG, TikTok &amp; YouTube Shorts)
             </span>
             <h3 className="text-lg font-bold text-white mt-0.5 flex items-center gap-2">
               <Film className="w-5 h-5 text-violet-400" />

@@ -122,7 +122,7 @@ export function Step4InstagramCarousel({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-pink-300">
-              Paso 4 de 7 · Instagram Feed (Guardados y Alcance)
+              Paso 4 de 8 · Instagram Feed (Guardados y Alcance)
             </span>
             <h3 className="text-lg font-bold text-white mt-0.5 flex items-center gap-2">
               <Instagram className="w-5 h-5 text-pink-400" />

@@ -45,7 +45,7 @@ export function Step5EmailNewsletter({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-              Paso 5 de 7 · Newsletter a tu Base de Datos
+              Paso 5 de 8 · Newsletter a tu Base de Datos
             </span>
             <h3 className="text-lg font-bold text-white mt-0.5 flex items-center gap-2">
               <Mail className="w-5 h-5 text-amber-400" />
@@ -186,25 +186,36 @@ export function Step5EmailNewsletter({
             )}
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-2 pt-1">
+          <div className="grid sm:grid-cols-3 gap-2 pt-1">
+            <button
+              type="button"
+              disabled={!selectedSubject}
+              onClick={() => onCopy("step5-email-sub", selectedSubject, "Asunto del email")}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white disabled:opacity-50"
+            >
+              {copiedKey === "step5-email-sub" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              Copiar Asunto
+            </button>
             <button
               type="button"
               disabled={!bodyMarkdown}
               onClick={() => onCopy("step5-email-txt", plainEmail, "Email en texto")}
-              className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white disabled:opacity-50"
             >
-              {copiedKey === "step5-email-txt" ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              {copiedKey === "step5-email-txt" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               Copiar Texto
             </button>
             <button
               type="button"
               disabled={!email.html_preview}
               onClick={() => onCopy("step5-email-html", email.html_preview || "", "HTML del email")}
-              className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white disabled:opacity-50"
             >
-              {copiedKey === "step5-email-html" ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              {copiedKey === "step5-email-html" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               Copiar HTML
             </button>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-2">
             <button
               type="button"
               disabled={sending || !bodyMarkdown}
@@ -212,7 +223,7 @@ export function Step5EmailNewsletter({
               className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-xs font-bold disabled:opacity-50"
             >
               <Mail className="w-4 h-4" />
-              {sending ? "Enviando..." : "Guardar Borrador en Brevo"}
+              {sending ? "Enviando..." : "Probar / Borrador"}
             </button>
             <button
               type="button"
@@ -221,7 +232,7 @@ export function Step5EmailNewsletter({
               className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold disabled:opacity-50"
             >
               <Send className="w-4 h-4" />
-              Enviar Campaña Ahora
+              Enviar Newsletter Ahora
             </button>
           </div>
         </div>

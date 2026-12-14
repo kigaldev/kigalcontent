@@ -177,8 +177,10 @@ async def generate_campaign_step_task(
     reel_count: int = 3,
     story_count: int = 4,
     slide_count: int = 7,
+    twitter_mode: str = "thread",
+    thread_count: int = 3,
 ) -> tuple[Any, str, bool]:
-    """Generate one step of the 7-step omnichannel campaign kit via Gemini/Ollama or deterministic fallback."""
+    """Generate one step of the 8-step omnichannel campaign kit via Gemini/Ollama or deterministic fallback."""
     profile = creator_profile or {}
     author_name = str(profile.get("name") or "Kike Gallego")
     niche = str(profile.get("niche") or "Digitalización, automatización e IA aplicada a pymes")
@@ -609,6 +611,97 @@ async def generate_campaign_step_task(
         fallback_stories[-1]["link_url"] = digest["url"]
         fallback_stories[-1]["link_sticker_label"] = "Leer artículo completo"
         return fallback_stories, "deterministic", False
+
+    if step == "twitter":
+        mode = "single" if twitter_mode == "single" else "thread"
+        t_count = 1 if mode == "single" else max(2, min(3, int(thread_count or 3)))
+        url = digest["url"]
+
+        def _clamp_tweet(txt: str, max_len: int = 280) -> str:
+            clean = re.sub(r"\s+\n", "\n", (txt or "").strip())
+            if len(clean) <= max_len:
+                return clean
+            return clean[: max_len - 1].rstrip() + "…"
+
+        if mode == "single":
+            prompt = (
+                f"Redacta 1 TWEET SIMPLE potente para X (Twitter) en español basado en este artículo.\n"
+                f"RESTRICCIÓN CRÍTICA: máximo 275 caracteres en total incluyendo el enlace {url} y 1-2 hashtags.\n"
+                f"ARTÍCULO: {digest['title']}\nIDEA CENTRAL: {digest['answer']}\nURL: {url}\n"
+                f"{extra_instr}"
+                'Devuelve JSON: {"tweets": ["texto del tweet único <= 275 caracteres con enlace"], "hashtags": ["#IA", "#Pymes"]}'
+            )
+        else:
+            prompt = (
+                f"Redacta un HILO de EXACTAMENTE {t_count} tweets para X (Twitter) en español basado en este artículo.\n"
+                f"REGLAS ESTRICTAS:\n"
+                f"- Cada tweet debe tener MÁXIMO 275 caracteres.\n"
+                f"- Tweet 1/{t_count}: gancho fuerte + promesa (termina con 🧵 1/{t_count}).\n"
+                + (
+                    f"- Tweet 2/{t_count}: idea práctica o error clave con datos concretos (2/{t_count}).\n"
+                    if t_count == 3
+                    else ""
+                )
+                + f"- Último tweet ({t_count}/{t_count}): cierre accionable + enlace directo al artículo {url} + 1-2 hashtags.\n"
+                f"ARTÍCULO: {digest['title']}\nIDEA CENTRAL: {digest['answer']}\nURL: {url}\n"
+                f"{extra_instr}"
+                'Devuelve JSON: {"tweets": ["tweet 1", "tweet 2"...], "hashtags": ["#IA", "#Automatizacion"]}'
+            )
+
+        parsed, provider = await router._invoke_json("blog_omnichannel_director", prompt, profile)
+        if parsed and isinstance(parsed.get("tweets"), list):
+            raw_tweets = [str(t or "").strip() for t in parsed["tweets"] if str(t or "").strip()][:t_count]
+            if raw_tweets:
+                clamped = [_clamp_tweet(t, 280) for t in raw_tweets]
+                if url and url not in clamped[-1]:
+                    avail = max(40, 276 - len(url))
+                    clamped[-1] = f"{clamped[-1][:avail].rstrip()}\n{url}"[:280]
+                return {
+                    "mode": mode,
+                    "thread_count": len(clamped),
+                    "tweets": clamped,
+                    "article_url": url,
+                    "hashtags": _clean_tags(parsed.get("hashtags"), ["#IA", "#Pymes"], limit=3),
+                }, provider, provider != "deterministic"
+
+        # Deterministic Spanish fallback
+        if mode == "single":
+            base_body = f"💡 {digest['title'][:110]}\n\n{digest['answer'][:95].rstrip()}…\n\n🔗 {url}"
+            fallback_tweets = [_clamp_tweet(base_body, 280)]
+        elif t_count == 2:
+            t1 = _clamp_tweet(
+                f"La mayoría de pymes pierde horas cada semana por cómo gestiona {digest['title'][:110]}.\n\n"
+                f"Esto es lo que realmente funciona (en 2 tuits) 🧵 1/2",
+                280,
+            )
+            t2 = _clamp_tweet(
+                f"2/2 {digest['answer'][:155].rstrip()}.\n\nGuía completa paso a paso aquí 👇\n{url}",
+                280,
+            )
+            fallback_tweets = [t1, t2]
+        else:
+            t1 = _clamp_tweet(
+                f"El mayor freno en {digest['title'][:110]} casi nunca es la tecnología: es repetir procesos manuales sin sistema.\n\n"
+                f"Te lo resumo en 3 tuits 🧵 1/3",
+                280,
+            )
+            t2 = _clamp_tweet(
+                f"2/3 Qué cambiar esta semana:\n• Mide dónde se van las horas\n• Unifica entrada y seguimiento\n• Usa IA para borradores con revisión humana antes de publicar.",
+                280,
+            )
+            t3 = _clamp_tweet(
+                f"3/3 He dejado el paso a paso completo, ejemplos y checklist listos en la web 👇\n{url}\n\n#IA #Pymes",
+                280,
+            )
+            fallback_tweets = [t1, t2, t3]
+
+        return {
+            "mode": mode,
+            "thread_count": len(fallback_tweets),
+            "tweets": fallback_tweets,
+            "article_url": url,
+            "hashtags": ["#IA", "#Pymes"],
+        }, "deterministic", False
 
     # Step 7: Google My Business (<= 1450 chars & < 1500 words)
     prompt = (

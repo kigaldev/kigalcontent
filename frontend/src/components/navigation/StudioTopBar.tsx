@@ -31,7 +31,7 @@ interface StudioTopBarProps {
 
 const TOOL_LABELS: Record<ActiveStudioTab, string> = {
   pipeline: "Tablero Kanban",
-  "campaign-wizard": "Fábrica de Contenido (7 Pasos)",
+  "campaign-wizard": "Fábrica de Contenido (8 Pasos)",
   "script-studio": "Taller de Guiones y Copy",
   "mobile-simulator": "Estudio Video 9:16",
   "publishing-hitl": "Distribución y Publicación",
@@ -124,7 +124,7 @@ export function StudioTopBar({
             type="button"
             onClick={() => navigateToTool("campaign-wizard")}
             className="group flex shrink-0 items-center gap-2 rounded-xl px-1.5 py-1 text-left transition hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-            title="Ir a la Fábrica de 7 Pasos (Inicio)"
+            title="Ir a la Fábrica de 8 Pasos (Inicio)"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-cyan-400/35 bg-gradient-to-br from-cyan-500/20 via-indigo-500/20 to-sky-500/15 shadow-inner shadow-cyan-500/15 backdrop-blur-md">
               <Cpu className="h-4 w-4 text-cyan-300 transition group-hover:scale-105" aria-hidden="true" />
@@ -149,7 +149,7 @@ export function StudioTopBar({
                 onClick={() => navigateToTool("campaign-wizard")}
                 className="text-slate-400 transition hover:text-cyan-300 focus:outline-none focus-visible:underline"
               >
-                7 Pasos
+                8 Pasos
               </button>
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-600" aria-hidden="true" />
               <span className="truncate max-w-[200px] font-semibold text-cyan-200">

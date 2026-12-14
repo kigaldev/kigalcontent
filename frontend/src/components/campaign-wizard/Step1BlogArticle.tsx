@@ -354,7 +354,7 @@ export function Step1BlogArticle({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
-              Paso 1 de 7 · Fuente Principal
+              Paso 1 de 8 · Fuente Principal
             </span>
             <h3 className="text-lg font-bold text-white mt-0.5">
               Artículo SEO / GEO / AEO para tu Web

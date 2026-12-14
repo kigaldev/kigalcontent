@@ -707,7 +707,8 @@ export type CampaignStepId =
   | "carousel"
   | "email"
   | "stories"
-  | "gmb";
+  | "gmb"
+  | "twitter";
 
 export interface BlogArticlePayload {
   title?: string;
@@ -816,6 +817,14 @@ export interface GmbPostPayload {
   published?: boolean;
 }
 
+export interface TwitterCampaignPayload {
+  mode?: "single" | "thread";
+  thread_count?: number;
+  tweets?: string[];
+  article_url?: string;
+  hashtags?: string[];
+}
+
 export interface CampaignKit {
   id: string;
   project_id: string;
@@ -829,5 +838,6 @@ export interface CampaignKit {
   email_payload: EmailNewsletterPayload;
   stories_payload: InstagramStoryPayload[];
   gmb_payload: GmbPostPayload;
+  twitter_payload: TwitterCampaignPayload;
   updated_at?: string | null;
 }
