@@ -5,7 +5,9 @@ import {
   CalendarPlus,
   Check,
   Copy,
+  Eye,
   Film,
+  Pencil,
   Scissors,
   Sparkles,
   Terminal,
@@ -14,10 +16,16 @@ import {
 } from "lucide-react";
 import { apiClient, getApiBaseUrl } from "@/lib/api";
 import {
+  detectSpanishSlop,
+  estimateSpeechSeconds,
+  hasAbruptCutoff,
+} from "@/lib/copyQuality";
+import {
   buildExternalReelEditPrompt,
   type VideoEditEngineOption,
 } from "@/lib/externalAiPrompts";
 import type { MediaQCReport, ReelItemPayload } from "@/types/engine";
+import { StepQualityBar } from "./StepQualityBar";
 
 interface Step3ReelsProductionProps {
   projectId: string;
@@ -59,6 +67,7 @@ export function Step3ReelsProduction({
   onToast,
 }: Step3ReelsProductionProps) {
   const [activeIdx, setActiveIdx] = useState(0);
+  const [scriptPreviewMode, setScriptPreviewMode] = useState(false);
   const [copyPlatform, setCopyPlatform] = useState<"instagram" | "tiktok" | "youtube">("instagram");
   const [uploading, setUploading] = useState(false);
   const [uploadingMaster, setUploadingMaster] = useState(false);
@@ -74,6 +83,41 @@ export function Step3ReelsProduction({
     const next = reels.map((r, i) => (i === safeIdx ? { ...r, ...patch } : r));
     onChangeReels(next);
   };
+
+  const fullVoiceScript = currentReel
+    ? (currentReel.blocks || [])
+        .map((b) => b.audio_voiceover?.trim())
+        .filter(Boolean)
+        .join("\n\n")
+    : "";
+  const estimatedSeconds = estimateSpeechSeconds(fullVoiceScript, 145);
+  const combinedReelText = currentReel
+    ? [
+        currentReel.hook_0_3s,
+        fullVoiceScript,
+        currentReel.instagram_caption,
+        currentReel.tiktok_caption,
+        currentReel.youtube_shorts_description,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "";
+  const reelSlopMatches = detectSpanishSlop(combinedReelText);
+  const reelCutoff = currentReel
+    ? hasAbruptCutoff(currentReel.hook_0_3s || "") ||
+      (currentReel.blocks || []).some((b) => hasAbruptCutoff(b.audio_voiceover || ""))
+    : false;
+  const fullScriptExport = currentReel
+    ? [
+        `GUIÓN: ${currentReel.angle_title}`,
+        `GANCHO 0-3s: ${currentReel.hook_0_3s}`,
+        "",
+        ...(currentReel.blocks || []).map(
+          (b, idx) =>
+            `[${idx + 1}. ${b.section_label} · ${b.timecode}]\nVOZ: ${b.audio_voiceover}\nEN PANTALLA: ${b.on_screen_text}\nPLANO: ${b.visual_direction}`
+        ),
+      ].join("\n\n")
+    : "";
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -215,22 +259,56 @@ export function Step3ReelsProduction({
         </div>
 
         {reels.length > 0 && (
-          <div className="flex flex-wrap gap-2 pt-1">
-            {reels.map((r, i) => (
-              <button
-                key={r.reel_id || i}
-                type="button"
-                onClick={() => setActiveIdx(i)}
-                className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition ${
-                  safeIdx === i
-                    ? "border-violet-400 bg-violet-500/20 text-white"
-                    : "border-slate-700 bg-[#050811] text-slate-400 hover:text-white"
-                }`}
-              >
-                {r.angle_title || `Reel ${i + 1}`}
-                {r.qc_status === "READY" && " ✓"}
-              </button>
-            ))}
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2 pt-1">
+              {reels.map((r, i) => (
+                <button
+                  key={r.reel_id || i}
+                  type="button"
+                  onClick={() => setActiveIdx(i)}
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-bold transition ${
+                    safeIdx === i
+                      ? "border-violet-400 bg-violet-500/20 text-white"
+                      : "border-slate-700 bg-[#050811] text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {r.angle_title || `Reel ${i + 1}`}
+                  {r.qc_status === "READY" && " ✓"}
+                </button>
+              ))}
+            </div>
+
+            {currentReel && (
+              <StepQualityBar
+                title={`Calidad Reel ${safeIdx + 1}`}
+                checks={[
+                  { label: `${reels.length}/3 Reels`, ok: reels.length >= 2 },
+                  {
+                    label: `${currentReel.blocks?.length || 0} bloques`,
+                    ok: (currentReel.blocks?.length || 0) >= 3,
+                  },
+                  {
+                    label: `~${estimatedSeconds}s lectura`,
+                    ok: estimatedSeconds >= 20 && estimatedSeconds <= 75,
+                  },
+                  {
+                    label: "Gancho 0–3s",
+                    ok: (currentReel.hook_0_3s || "").trim().length >= 12,
+                  },
+                  {
+                    label: "Captions IG/TikTok/YT",
+                    ok:
+                      Boolean(currentReel.instagram_caption?.trim()) &&
+                      Boolean(currentReel.tiktok_caption?.trim()) &&
+                      (currentReel.youtube_shorts_title || "").trim().length <= 60,
+                  },
+                  { label: "Sin cortes", ok: !reelCutoff },
+                  { label: "Tono humano", ok: reelSlopMatches.length === 0 },
+                ]}
+                slopMatches={reelSlopMatches}
+                cutoffDetected={reelCutoff}
+              />
+            )}
           </div>
         )}
       </div>
@@ -244,74 +322,152 @@ export function Step3ReelsProduction({
           {/* Left: Script blocks + Teleprompter (7 cols) */}
           <div className="lg:col-span-7 rounded-2xl border border-slate-700/80 bg-slate-900/85 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-              <div>
-                <h4 className="text-sm font-bold text-white">{currentReel.angle_title}</h4>
-                <p className="text-xs text-violet-300 mt-0.5">
-                  Gancho 0–3s: &ldquo;{currentReel.hook_0_3s}&rdquo;
-                </p>
+              <div className="flex-1 min-w-[220px] space-y-1.5">
+                <input
+                  type="text"
+                  value={currentReel.angle_title}
+                  onChange={(e) => updateCurrentReel({ angle_title: e.target.value })}
+                  className="w-full rounded-lg bg-[#050811] border border-slate-700 px-2.5 py-1.5 text-sm font-bold text-white focus:outline-none focus:border-violet-400"
+                />
+                <input
+                  type="text"
+                  value={currentReel.hook_0_3s}
+                  onChange={(e) => updateCurrentReel({ hook_0_3s: e.target.value })}
+                  placeholder="Gancho 0-3 segundos"
+                  className="w-full rounded-lg bg-[#050811] border border-slate-700 px-2.5 py-1.5 text-xs text-violet-300 focus:outline-none focus:border-violet-400"
+                />
               </div>
-              <button
-                type="button"
-                onClick={() => onOpenTeleprompter(currentReel)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-slate-950 text-xs font-bold transition"
-              >
-                <Tv className="w-3.5 h-3.5" />
-                Grabar con Teleprompter
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl bg-[#050811] border border-slate-700 p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setScriptPreviewMode(false)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold transition ${
+                      !scriptPreviewMode ? "bg-violet-500 text-slate-950" : "text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    <Pencil className="w-3 h-3" />
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScriptPreviewMode(true)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold transition ${
+                      scriptPreviewMode ? "bg-violet-500 text-slate-950" : "text-slate-300 hover:text-white"
+                    }`}
+                  >
+                    <Eye className="w-3 h-3" />
+                    Vista Lectura
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCopy(`reel-full-${safeIdx}`, fullScriptExport, "Guión completo del Reel")
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-bold transition"
+                >
+                  {copiedKey === `reel-full-${safeIdx}` ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  Copiar Guión
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenTeleprompter(currentReel)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-slate-950 text-xs font-bold transition"
+                >
+                  <Tv className="w-3.5 h-3.5" />
+                  Teleprompter
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-3">
-              {currentReel.blocks?.map((blk, bIdx) => (
-                <div
-                  key={blk.block_id || bIdx}
-                  className="rounded-xl border border-slate-700/80 bg-[#050811] p-3.5 space-y-2"
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-cyan-300">
-                      {bIdx + 1}. {blk.section_label}
-                    </span>
-                    <span className="font-mono text-slate-400">{blk.timecode}</span>
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                        Lo que dices (Voz)
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={blk.audio_voiceover}
-                        onChange={(e) => {
-                          const blocks = currentReel.blocks.map((item, j) =>
-                            j === bIdx ? { ...item, audio_voiceover: e.target.value } : item
-                          );
-                          updateCurrentReel({ blocks });
-                        }}
-                        className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
-                      />
+            {scriptPreviewMode ? (
+              <div className="rounded-xl border border-slate-300 bg-slate-50 text-slate-900 p-5 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-violet-700">
+                    Guión listo para leer en cámara · ~{estimatedSeconds}s
+                  </span>
+                  <span className="text-xs font-semibold text-slate-500">
+                    {currentReel.blocks?.length || 0} bloques
+                  </span>
+                </div>
+                <div className="space-y-4">
+                  {currentReel.blocks?.map((blk, bIdx) => (
+                    <div key={blk.block_id || bIdx} className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                        <span>
+                          {bIdx + 1}. {blk.section_label}
+                        </span>
+                        <span className="font-mono">{blk.timecode}</span>
+                      </div>
+                      <p className="text-base font-medium text-slate-950 leading-relaxed">
+                        {blk.audio_voiceover}
+                      </p>
+                      <p className="text-xs text-violet-700 font-semibold">
+                        En pantalla: {blk.on_screen_text} · Plano: {blk.visual_direction}
+                      </p>
                     </div>
-                    <div className="space-y-2">
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {currentReel.blocks?.map((blk, bIdx) => (
+                  <div
+                    key={blk.block_id || bIdx}
+                    className="rounded-xl border border-slate-700/80 bg-[#050811] p-3.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-cyan-300">
+                        {bIdx + 1}. {blk.section_label}
+                      </span>
+                      <span className="font-mono text-slate-400">{blk.timecode}</span>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-                          Texto en pantalla
+                          Lo que dices (Voz)
                         </label>
-                        <input
-                          type="text"
-                          value={blk.on_screen_text}
+                        <textarea
+                          rows={3}
+                          value={blk.audio_voiceover}
                           onChange={(e) => {
                             const blocks = currentReel.blocks.map((item, j) =>
-                              j === bIdx ? { ...item, on_screen_text: e.target.value } : item
+                              j === bIdx ? { ...item, audio_voiceover: e.target.value } : item
                             );
                             updateCurrentReel({ blocks });
                           }}
-                          className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-mono text-cyan-200 focus:outline-none focus:border-cyan-400"
+                          className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
                         />
                       </div>
-                      <p className="text-[11px] text-slate-400">Plano: {blk.visual_direction}</p>
+                      <div className="space-y-2">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                            Texto en pantalla
+                          </label>
+                          <input
+                            type="text"
+                            value={blk.on_screen_text}
+                            onChange={(e) => {
+                              const blocks = currentReel.blocks.map((item, j) =>
+                                j === bIdx ? { ...item, on_screen_text: e.target.value } : item
+                              );
+                              updateCurrentReel({ blocks });
+                            }}
+                            className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-mono text-cyan-200 focus:outline-none focus:border-cyan-400"
+                          />
+                        </div>
+                        <p className="text-[11px] text-slate-400">Plano: {blk.visual_direction}</p>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Right: Video Upload & Auto Editor + Social Captions (5 cols) */}
@@ -368,7 +524,6 @@ export function Step3ReelsProduction({
                     </p>
                   )}
 
-                  {/* Comparador si hay ambas versiones o enlace directo */}
                   {(currentReel.kigalcontent_master_media_url || lastQc) &&
                     currentReel.external_master_media_url && (
                       <div className="grid grid-cols-2 gap-1.5 pt-1">
@@ -551,13 +706,27 @@ export function Step3ReelsProduction({
               </div>
 
               {copyPlatform === "youtube" && (
-                <input
-                  type="text"
-                  value={currentReel.youtube_shorts_title}
-                  onChange={(e) => updateCurrentReel({ youtube_shorts_title: e.target.value })}
-                  placeholder="Título para YouTube Shorts"
-                  className="w-full rounded-lg bg-[#050811] border border-slate-700 px-3 py-2 text-xs font-semibold text-white"
-                />
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-slate-400 font-semibold">Título YouTube Shorts</span>
+                    <span
+                      className={`font-mono font-bold ${
+                        (currentReel.youtube_shorts_title || "").length <= 60
+                          ? "text-emerald-400"
+                          : "text-rose-400"
+                      }`}
+                    >
+                      {(currentReel.youtube_shorts_title || "").length}/60
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={currentReel.youtube_shorts_title}
+                    onChange={(e) => updateCurrentReel({ youtube_shorts_title: e.target.value })}
+                    placeholder="Título para YouTube Shorts"
+                    className="w-full rounded-lg bg-[#050811] border border-slate-700 px-3 py-2 text-xs font-semibold text-white"
+                  />
+                </div>
               )}
 
               <textarea

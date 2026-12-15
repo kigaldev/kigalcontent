@@ -13,7 +13,14 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import {
+  detectSpanishSlop,
+  formatPlainSocialText,
+  hasAbruptCutoff,
+  inferSiteLabel,
+} from "@/lib/copyQuality";
 import type { TwitterCampaignPayload } from "@/types/engine";
+import { StepQualityBar } from "./StepQualityBar";
 
 interface Step8TwitterXProps {
   twitter: TwitterCampaignPayload;
@@ -56,6 +63,9 @@ export function Step8TwitterX({
           ? ["", ""]
           : ["", "", ""];
 
+  const effectiveUrl = twitter.article_url || articleUrl;
+  const siteInfo = inferSiteLabel(effectiveUrl);
+
   const handleUpdateTweet = (idx: number, val: string) => {
     const next = [...tweets];
     next[idx] = val;
@@ -64,7 +74,7 @@ export function Step8TwitterX({
       mode: next.length === 1 ? "single" : "thread",
       thread_count: next.length,
       tweets: next,
-      article_url: twitter.article_url || articleUrl,
+      article_url: effectiveUrl,
     });
   };
 
@@ -90,11 +100,18 @@ export function Step8TwitterX({
     });
   };
 
-  const fullThreadText = tweets
-    .map((t, i) => (tweets.length > 1 ? `[${i + 1}/${tweets.length}]\n${t.trim()}` : t.trim()))
+  const cleanTweets = tweets.map((t) => formatPlainSocialText(t));
+  const combinedTweets = cleanTweets.join("\n");
+  const slopMatches = detectSpanishSlop(combinedTweets);
+  const cutoffDetected = cleanTweets.some((t) => hasAbruptCutoff(t));
+  const allUnderLimit = tweets.every((t) => t.trim().length > 0 && t.length <= 280);
+  const lastTweetHasLink = Boolean(effectiveUrl) && (tweets[tweets.length - 1] || "").includes(effectiveUrl);
+
+  const fullThreadText = cleanTweets
+    .map((t, i) => (cleanTweets.length > 1 ? `[${i + 1}/${cleanTweets.length}]\n${t}` : t))
     .join("\n\n---\n\n");
 
-  const firstTweetIntentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweets[0] || "")}`;
+  const firstTweetIntentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(cleanTweets[0] || "")}`;
 
   return (
     <div className="space-y-5">
@@ -102,7 +119,7 @@ export function Step8TwitterX({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-              Paso 8 de 8 · Alcance y Conversación en X (Twitter)
+              Paso 8 de 8 · Alcance y Conversación en X ({siteInfo.handle})
             </span>
             <h3 className="text-lg font-bold text-white mt-0.5 flex items-center gap-2">
               <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-slate-950 border border-slate-600 text-xs font-black text-white">
@@ -116,7 +133,6 @@ export function Step8TwitterX({
           </div>
         </div>
 
-        {/* Selector Tweet Simple vs Hilo 2 / Hilo 3 */}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-bold text-slate-300 mr-1">Formato:</span>
           <button
@@ -176,10 +192,22 @@ export function Step8TwitterX({
                 : `Generar Hilo (${threadCount} tweets)`}
           </button>
         </div>
+
+        <StepQualityBar
+          title="Calidad X / Twitter"
+          checks={[
+            { label: `${tweets.length} tweet${tweets.length > 1 ? "s" : ""}`, ok: tweets.some((t) => t.trim().length > 0) },
+            { label: "Todos ≤280c", ok: allUnderLimit },
+            { label: "Enlace en cierre", ok: lastTweetHasLink },
+            { label: "Sin cortes", ok: !cutoffDetected && allUnderLimit },
+            { label: "Tono humano", ok: slopMatches.length === 0 },
+          ]}
+          slopMatches={slopMatches}
+          cutoffDetected={cutoffDetected}
+        />
       </div>
 
       <div className="grid lg:grid-cols-12 gap-5">
-        {/* Left: Editable Tweets */}
         <div className="lg:col-span-6 rounded-2xl border border-slate-700/80 bg-slate-900/85 p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
@@ -221,7 +249,7 @@ export function Step8TwitterX({
                       <button
                         type="button"
                         onClick={() =>
-                          onCopy(`tw-${idx}`, tweetText, `Tweet ${idx + 1}`)
+                          onCopy(`tw-${idx}`, cleanTweets[idx] || "", `Tweet ${idx + 1}`)
                         }
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-white"
                       >
@@ -257,7 +285,6 @@ export function Step8TwitterX({
           </div>
         </div>
 
-        {/* Right: Realistic X (Twitter) Thread Preview + Manual Copy/Open Actions */}
         <div className="lg:col-span-6 rounded-2xl border border-slate-700/80 bg-slate-900/85 p-5 flex flex-col justify-between space-y-4">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -270,12 +297,10 @@ export function Step8TwitterX({
             </div>
 
             <div className="rounded-2xl border border-slate-700/90 bg-black p-4 space-y-1">
-              {tweets.map((tweetText, idx) => {
-                const isLast = idx === tweets.length - 1;
-                const clean = tweetText.trim();
+              {cleanTweets.map((clean, idx) => {
+                const isLast = idx === cleanTweets.length - 1;
                 return (
                   <div key={idx} className="flex gap-3">
-                    {/* Avatar + Vertical Thread Line */}
                     <div className="flex flex-col items-center shrink-0">
                       <div className="h-9 w-9 rounded-full bg-gradient-to-br from-sky-400 to-cyan-500 text-slate-950 font-black text-xs flex items-center justify-center">
                         {authorName.slice(0, 2).toUpperCase()}
@@ -286,7 +311,7 @@ export function Step8TwitterX({
                     <div className={`flex-1 min-w-0 ${isLast ? "" : "pb-4"}`}>
                       <div className="flex items-center gap-1.5 text-xs">
                         <span className="font-bold text-white truncate">{authorName}</span>
-                        <span className="text-slate-500 truncate">@kigaldev · Ahora</span>
+                        <span className="text-slate-500 truncate">{siteInfo.handle} · Ahora</span>
                       </div>
                       <p className="mt-1 text-sm text-slate-100 whitespace-pre-wrap break-words leading-relaxed">
                         {clean || "Pulsa «Generar» arriba para crear tu tweet o hilo."}
@@ -313,18 +338,18 @@ export function Step8TwitterX({
           <div className="grid sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-800">
             <button
               type="button"
-              disabled={!tweets.some((t) => t.trim())}
+              disabled={!cleanTweets.some((t) => t.trim())}
               onClick={() =>
                 onCopy(
                   "tw-all",
-                  tweets.length === 1 ? tweets[0] : fullThreadText,
-                  tweets.length === 1 ? "Tweet listo para pegar" : "Hilo completo"
+                  cleanTweets.length === 1 ? cleanTweets[0] : fullThreadText,
+                  cleanTweets.length === 1 ? "Tweet listo para pegar" : "Hilo completo"
                 )
               }
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition disabled:opacity-50"
             >
               {copiedKey === "tw-all" ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              {tweets.length === 1 ? "Copiar Tweet Completo" : "Copiar Hilo Completo"}
+              {cleanTweets.length === 1 ? "Copiar Tweet Completo" : "Copiar Hilo Completo"}
             </button>
 
             <a

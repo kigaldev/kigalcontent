@@ -2,7 +2,15 @@
 
 import React from "react";
 import { Check, Copy, ExternalLink, MapPin, Send, Sparkles } from "lucide-react";
+import {
+  countWords,
+  detectSpanishSlop,
+  formatPlainSocialText,
+  hasAbruptCutoff,
+  inferSiteLabel,
+} from "@/lib/copyQuality";
 import type { GmbPostPayload } from "@/types/engine";
+import { StepQualityBar } from "./StepQualityBar";
 
 interface Step7GoogleBusinessProps {
   gmb: GmbPostPayload;
@@ -31,12 +39,16 @@ export function Step7GoogleBusiness({
   onPublishGmb,
   onCopy,
 }: Step7GoogleBusinessProps) {
-  const summaryText = gmb.summary_text ?? "";
+  const summaryText = formatPlainSocialText(gmb.summary_text ?? "");
   const charCount = summaryText.length;
-  const wordCount = summaryText.trim() ? summaryText.trim().split(/\s+/).length : 0;
+  const wordCount = countWords(summaryText);
   const ctaType = gmb.cta_type ?? "LEARN_MORE";
   const targetUrl = gmb.article_url || articleUrl;
+  const siteInfo = inferSiteLabel(targetUrl);
   const withinLimits = charCount <= 1500 && wordCount < 1500;
+
+  const slopMatches = detectSpanishSlop(summaryText);
+  const cutoffDetected = hasAbruptCutoff(summaryText);
 
   return (
     <div className="space-y-5">
@@ -44,7 +56,7 @@ export function Step7GoogleBusiness({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-              Paso 7 de 8 · SEO Local en Google Maps
+              Paso 7 de 8 · SEO Local en Google Maps ({siteInfo.domain})
             </span>
             <h3 className="text-lg font-bold text-white mt-0.5 flex items-center gap-2">
               <MapPin className="w-5 h-5 text-emerald-400" />
@@ -79,6 +91,19 @@ export function Step7GoogleBusiness({
             {generating ? "Redactando novedad..." : "Generar Novedad Google"}
           </button>
         </div>
+
+        <StepQualityBar
+          title="Calidad Google Maps"
+          checks={[
+            { label: `${charCount}/1.500 caracteres`, ok: charCount >= 250 && withinLimits },
+            { label: `${wordCount} palabras (<1.500)`, ok: wordCount >= 40 && wordCount < 1500 },
+            { label: "Enlace incluido", ok: Boolean(targetUrl) && summaryText.includes(targetUrl) },
+            { label: "Sin cortes", ok: !cutoffDetected && charCount > 0 },
+            { label: "Tono humano", ok: slopMatches.length === 0 },
+          ]}
+          slopMatches={slopMatches}
+          cutoffDetected={cutoffDetected}
+        />
       </div>
 
       <div className="grid lg:grid-cols-12 gap-5">
@@ -96,13 +121,13 @@ export function Step7GoogleBusiness({
 
           <textarea
             rows={10}
-            value={summaryText}
+            value={gmb.summary_text ?? ""}
             onChange={(e) =>
               onChangeGmb({
                 ...gmb,
                 summary_text: e.target.value,
                 char_count: e.target.value.length,
-                word_count: e.target.value.trim() ? e.target.value.trim().split(/\s+/).length : 0,
+                word_count: countWords(e.target.value),
               })
             }
             placeholder="Aquí aparecerá el resumen adaptado para las Novedades de tu ficha de Google..."
@@ -145,8 +170,8 @@ export function Step7GoogleBusiness({
                 G
               </div>
               <div>
-                <p className="text-xs font-bold text-slate-950">Novedad de tu empresa</p>
-                <p className="text-[10px] text-slate-500">Google Business Profile</p>
+                <p className="text-xs font-bold text-slate-950">Kike Gallego · {siteInfo.domain}</p>
+                <p className="text-[10px] text-slate-500">Novedad en Google Business Profile</p>
               </div>
             </div>
             <p className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">

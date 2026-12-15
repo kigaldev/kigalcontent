@@ -2,19 +2,15 @@
 
 import React from "react";
 import { Briefcase, CalendarPlus, Check, Copy, ExternalLink, Globe, Link2, MessageSquare, Sparkles, ThumbsUp } from "lucide-react";
+import {
+  countWords,
+  detectSpanishSlop,
+  formatPlainSocialText,
+  hasAbruptCutoff,
+  inferSiteLabel,
+} from "@/lib/copyQuality";
 import type { LinkedInAdaptPayload } from "@/types/engine";
-
-function formatForLinkedIn(raw: string): string {
-  return (raw || "")
-    .replace(/\r\n/g, "\n")
-    .replace(/^#{1,6}\s+(.+)$/gm, (_, title: string) => title.toUpperCase())
-    .replace(/\*\*(.+?)\*\*/g, "$1")
-    .replace(/__(.+?)__/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/^\s*[-*]\s+/gm, "• ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
+import { StepQualityBar } from "./StepQualityBar";
 
 interface Step2LinkedInAdaptProps {
   linkedin: LinkedInAdaptPayload;
@@ -48,14 +44,22 @@ export function Step2LinkedInAdapt({
   const firstComment = linkedin.first_comment ?? "";
   const includeInBody = linkedin.include_link_in_body ?? true;
 
-  const cleanHook = formatForLinkedIn(hook);
-  const cleanBody = formatForLinkedIn(postBody);
+  const cleanHook = formatPlainSocialText(hook);
+  const cleanBody = formatPlainSocialText(postBody);
   const hashtagsLine = linkedin.hashtags?.length ? linkedin.hashtags.join(" ") : "";
+  const siteInfo = inferSiteLabel(linkedin.article_url || articleUrl);
 
   const fullText = [cleanHook, cleanBody, hashtagsLine]
     .filter(Boolean)
     .join("\n\n")
     .trim();
+
+  const totalWords = countWords(`${cleanHook} ${cleanBody}`);
+  const slopMatches = detectSpanishSlop(`${cleanHook}\n${cleanBody}`);
+  const cutoffDetected = hasAbruptCutoff(cleanHook) || hasAbruptCutoff(cleanBody);
+  const hasBlogLink =
+    Boolean(articleUrl) &&
+    (includeInBody ? postBody.includes(articleUrl) : firstComment.includes(articleUrl));
 
   const handleToggleLinkPlacement = (inBody: boolean) => {
     let nextBody = postBody;
@@ -80,20 +84,30 @@ export function Step2LinkedInAdapt({
     });
   };
 
+  const handleHashtagsInput = (raw: string) => {
+    const tags = raw
+      .split(/[\s,]+/)
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .map((t) => (t.startsWith("#") ? t : `#${t}`))
+      .slice(0, 6);
+    onChangeLinkedin({ ...linkedin, hashtags: tags });
+  };
+
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border border-slate-700/80 bg-slate-900/85 p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-              Paso 2 de 8 · Tráfico B2B
+              Paso 2 de 8 · Tráfico B2B ({siteInfo.domain})
             </span>
             <h3 className="text-lg font-bold text-white mt-0.5 flex items-center gap-2">
               <Briefcase className="w-5 h-5 text-sky-400" />
               Adaptación para LinkedIn con Enlace al Blog
             </h3>
             <p className="text-xs text-slate-300 mt-1">
-              Convierte el artículo en un post claro para LinkedIn que lleve lectores directamente a tu web.
+              Convierte el artículo en un post directo y humano para LinkedIn que lleve lectores directamente a tu web.
             </p>
           </div>
         </div>
@@ -116,6 +130,19 @@ export function Step2LinkedInAdapt({
             {generating ? "Adaptando..." : "Adaptar Artículo para LinkedIn"}
           </button>
         </div>
+
+        <StepQualityBar
+          title="Calidad LinkedIn"
+          checks={[
+            { label: `Gancho ${hook.length}/135c`, ok: hook.trim().length >= 15 && hook.length <= 135 },
+            { label: `${totalWords} palabras (60–280)`, ok: totalWords >= 60 && totalWords <= 320 },
+            { label: "Enlace al artículo", ok: hasBlogLink },
+            { label: "Sin cortes", ok: !cutoffDetected && hook.trim().length > 0 },
+            { label: "Tono humano", ok: slopMatches.length === 0 },
+          ]}
+          slopMatches={slopMatches}
+          cutoffDetected={cutoffDetected}
+        />
       </div>
 
       <div className="grid lg:grid-cols-12 gap-5">
@@ -173,23 +200,37 @@ export function Step2LinkedInAdapt({
               2. Cuerpo de la Publicación
             </label>
             <textarea
-              rows={10}
+              rows={9}
               value={postBody}
               onChange={(e) => onChangeLinkedin({ ...linkedin, post_body: e.target.value })}
               className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-3 text-sm text-slate-100 leading-relaxed focus:outline-none focus:border-sky-400"
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-200 mb-1.5">
-              3. Primer Comentario (opcional / enlace al artículo)
-            </label>
-            <input
-              type="text"
-              value={firstComment}
-              onChange={(e) => onChangeLinkedin({ ...linkedin, first_comment: e.target.value })}
-              className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-2 text-xs font-mono text-sky-200 focus:outline-none focus:border-sky-400"
-            />
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-200 mb-1.5">
+                3. Primer Comentario (opcional)
+              </label>
+              <input
+                type="text"
+                value={firstComment}
+                onChange={(e) => onChangeLinkedin({ ...linkedin, first_comment: e.target.value })}
+                className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-2 text-xs font-mono text-sky-200 focus:outline-none focus:border-sky-400"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-200 mb-1.5">
+                4. Hashtags (separados por espacio)
+              </label>
+              <input
+                type="text"
+                value={hashtagsLine}
+                onChange={(e) => handleHashtagsInput(e.target.value)}
+                placeholder="#Pymes #Automatizacion #Operaciones"
+                className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-2 text-xs text-sky-200 focus:outline-none focus:border-sky-400"
+              />
+            </div>
           </div>
         </div>
 
@@ -202,23 +243,21 @@ export function Step2LinkedInAdapt({
           </div>
 
           <div className="rounded-xl border border-slate-300 bg-white text-slate-900 p-4 space-y-3 shadow-lg">
-            {/* Author Header */}
             <div className="flex items-center gap-2.5">
               <div className="h-10 w-10 rounded-full bg-gradient-to-br from-sky-600 to-indigo-700 text-white font-bold text-xs flex items-center justify-center shrink-0">
                 KG
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-950 truncate">
-                  Kike Gallego · Kigaldev
+                  Kike Gallego · {siteInfo.domain}
                 </p>
                 <p className="text-[10px] text-slate-500 truncate flex items-center gap-1">
-                  <span>Automatización e IA aplicada a Pymes · Ahora ·</span>
+                  <span>{siteInfo.tagline} · Ahora ·</span>
                   <Globe className="w-2.5 h-2.5 inline" />
                 </p>
               </div>
             </div>
 
-            {/* Post Body */}
             <div className="text-[13px] text-slate-800 whitespace-pre-wrap leading-relaxed space-y-2.5">
               <p className="font-bold text-slate-950">{cleanHook || "Tu frase de apertura aquí..."}</p>
               <p className="text-[10px] text-slate-400 border-b border-dashed border-slate-300 pb-1">
@@ -230,7 +269,6 @@ export function Step2LinkedInAdapt({
               )}
             </div>
 
-            {/* Reactions Bar */}
             <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500">
               <span>👍 💡 👏 24</span>
               <span>3 comentarios · 2 compartidos</span>

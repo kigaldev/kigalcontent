@@ -25,6 +25,8 @@ from app.schemas.contracts import (
 from app.services.email_gmb_connectors import publish_gmb_update, send_brevo_email_campaign
 from app.services.llm.campaign_kit_generator import (
     SITE_PROFILES,
+    _clamp_gmb_text,
+    _clamp_tweet,
     compute_seo_aeo_score,
     generate_campaign_step_task,
     render_email_html,
@@ -107,10 +109,11 @@ def _propagate_article_url(kit: CampaignKit, url: str) -> None:
         summary = str(gmb.get("summary_text") or "")
         if old_url and old_url in summary:
             summary = summary.replace(old_url, url)
+        summary = _clamp_gmb_text(summary, url, max_chars=1450)
         gmb["article_url"] = url
-        gmb["summary_text"] = summary[:1500]
-        gmb["char_count"] = len(gmb["summary_text"])
-        gmb["word_count"] = len(gmb["summary_text"].split())
+        gmb["summary_text"] = summary
+        gmb["char_count"] = len(summary)
+        gmb["word_count"] = len(summary.split())
         kit.gmb_payload = gmb
 
     if kit.twitter_payload:
@@ -119,9 +122,9 @@ def _propagate_article_url(kit: CampaignKit, url: str) -> None:
         tweets = [str(t) for t in (tw.get("tweets") or []) if str(t).strip()]
         if tweets:
             if old_url and old_url in tweets[-1]:
-                tweets[-1] = tweets[-1].replace(old_url, url)[:280]
-            elif url not in tweets[-1] and len(tweets[-1]) + len(url) + 1 <= 280:
-                tweets[-1] = f"{tweets[-1]}\n{url}"
+                tweets[-1] = _clamp_tweet(tweets[-1].replace(old_url, url), 280)
+            elif url not in tweets[-1]:
+                tweets[-1] = _clamp_tweet(f"{tweets[-1]}\n{url}", 280)
             tw["tweets"] = tweets
         tw["article_url"] = url
         kit.twitter_payload = tw
@@ -173,14 +176,15 @@ async def update_campaign_kit(
         kit.stories_payload = body.stories_payload
     if body.gmb_payload is not None:
         gmb = dict(body.gmb_payload)
-        summary = str(gmb.get("summary_text") or "")[:1500]
+        raw_summary = str(gmb.get("summary_text") or "")
+        summary = _clamp_gmb_text(raw_summary, str(gmb.get("article_url") or kit.article_url or ""), max_chars=1500)
         gmb["summary_text"] = summary
         gmb["char_count"] = len(summary)
         gmb["word_count"] = len(summary.split())
         kit.gmb_payload = gmb
     if body.twitter_payload is not None:
         tw = dict(body.twitter_payload)
-        tweets = [str(t)[:280] for t in (tw.get("tweets") or [])]
+        tweets = [_clamp_tweet(str(t), 280) for t in (tw.get("tweets") or [])]
         tw["tweets"] = tweets
         tw["thread_count"] = len(tweets)
         kit.twitter_payload = tw

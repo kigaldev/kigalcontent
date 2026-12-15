@@ -184,7 +184,7 @@ async def stream_ollama_chat(
     system_prompt: str,
     user_prompt: str,
     temperature: float | None = 0.4,
-    num_predict: int = 1600,
+    num_predict: int = 2400,
 ) -> str:
     """Stream Ollama /api/chat tokens so Cloudflare Tunnel never hits its 100s idle timeout."""
     options: dict[str, Any] = {"num_predict": num_predict}
@@ -205,7 +205,7 @@ async def stream_ollama_chat(
     }
 
     chunks: list[str] = []
-    timeout = httpx.Timeout(connect=10.0, read=95.0, write=15.0, pool=15.0)
+    timeout = httpx.Timeout(connect=10.0, read=110.0, write=15.0, pool=15.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         async with client.stream(
             "POST",
@@ -307,10 +307,19 @@ async def invoke_gemini_json(
     system_prompt: str,
     user_prompt: str,
     model: str = "gemini-2.5-flash",
-    max_output_tokens: int = 4096,
+    max_output_tokens: int = 8192,
 ) -> dict[str, Any] | None:
     """Invoke Google Gemini REST API with JSON output mode as cloud fallback."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    effective_tokens = max(4096, int(max_output_tokens or 8192))
+    generation_config: dict[str, Any] = {
+        "responseMimeType": "application/json",
+        "temperature": 0.4,
+        "maxOutputTokens": effective_tokens,
+    }
+    if model.startswith("gemini-2.5"):
+        generation_config["thinkingConfig"] = {"thinkingBudget": 0}
+
     async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.post(
             url,
@@ -321,11 +330,7 @@ async def invoke_gemini_json(
             json={
                 "systemInstruction": {"parts": [{"text": system_prompt}]},
                 "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                "generationConfig": {
-                    "responseMimeType": "application/json",
-                    "temperature": 0.4,
-                    "maxOutputTokens": max_output_tokens,
-                },
+                "generationConfig": generation_config,
             },
         )
         if resp.status_code != 200:

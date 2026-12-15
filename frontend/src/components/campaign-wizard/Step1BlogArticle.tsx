@@ -19,7 +19,9 @@ import {
   Workflow,
 } from "lucide-react";
 import type { BlogArticlePayload, BlogTargetSite, ContentProject } from "@/types/engine";
+import { detectSpanishSlop, hasAbruptCutoff } from "@/lib/copyQuality";
 import { BlogArticleReaderPreview } from "./BlogArticleReaderPreview";
+import { StepQualityBar } from "./StepQualityBar";
 
 const SITE_SERVICES: Record<
   BlogTargetSite,
@@ -236,6 +238,11 @@ export function Step1BlogArticle({
     bodyText
   );
   const liveHasFaqInBody = /preguntas frecuentes|###\s+¿/i.test(bodyText);
+  const liveSlopMatches = useMemo(
+    () => detectSpanishSlop(`${article.answer_first ?? ""}\n${bodyText}`),
+    [article.answer_first, bodyText]
+  );
+  const liveCutoff = useMemo(() => hasAbruptCutoff(bodyText), [bodyText]);
 
   const checks = {
     seo_title_ok: (article.seo_title ?? "").trim().length >= 10 && (article.seo_title ?? "").trim().length <= 65,
@@ -244,10 +251,8 @@ export function Step1BlogArticle({
     structure_ok: liveH2Count >= 3 && liveWordCount >= 500,
     cta_ok: liveHasCta,
     faq_ok: faqs.length >= 2 && liveHasFaqInBody,
+    anti_slop_ok: liveSlopMatches.length === 0 && !liveCutoff,
   };
-  const liveSeoScore = Math.round(
-    (Object.values(checks).filter(Boolean).length / Object.values(checks).length) * 100
-  );
 
   const n8nIdeas = useMemo(() => projects.filter(isN8nAutomationIdea), [projects]);
 
@@ -708,32 +713,21 @@ export function Step1BlogArticle({
           </button>
         </div>
 
-        {/* Simple Traffic-Light SEO / GEO / AEO Strip */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
-          <span className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 font-bold text-white">
-            Nota SEO/GEO: {liveSeoScore}%
-          </span>
-          {[
+        {/* Simple Traffic-Light SEO / GEO / AEO + Anti-Slop Strip */}
+        <StepQualityBar
+          title="Nota SEO/GEO"
+          checks={[
             { label: `${liveWordCount}/500+ palabras`, ok: checks.min_words_ok },
             { label: "Título Google", ok: checks.seo_title_ok },
             { label: "Respuesta IA (AEO)", ok: checks.answer_first_ok },
             { label: "Estructura H2", ok: checks.structure_ok },
             { label: "CTA a servicios", ok: checks.cta_ok },
             { label: "FAQs en el artículo", ok: checks.faq_ok },
-          ].map((item) => (
-            <span
-              key={item.label}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border ${
-                item.ok
-                  ? "bg-emerald-950/50 border-emerald-500/40 text-emerald-300"
-                  : "bg-slate-950 border-slate-700 text-slate-400"
-              }`}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {item.label}
-            </span>
-          ))}
-        </div>
+            { label: "Tono humano", ok: checks.anti_slop_ok },
+          ]}
+          slopMatches={liveSlopMatches}
+          cutoffDetected={liveCutoff}
+        />
       </div>
 
       {/* Main Editor Grid */}

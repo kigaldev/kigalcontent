@@ -701,6 +701,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
           {activeStep.id === "carousel" && (
             <Step4InstagramCarousel
               carousel={kit.carousel_payload}
+              articleUrl={kit.article_url}
               generating={generatingStep === "carousel"}
               syncing={syncingSocial}
               copiedKey={copiedKey}

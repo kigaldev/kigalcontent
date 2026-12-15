@@ -15,6 +15,12 @@ os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{_TEST_DB.as_posix()
 os.environ.setdefault("OLLAMA_BASE_URL", "http://127.0.0.1:19999")
 
 from app.main import app  # noqa: E402
+from app.services.llm.campaign_kit_generator import (  # noqa: E402
+    _humanize_spanish_text,
+    _smart_trim,
+    detect_ai_slop,
+)
+from app.services.llm.transport import invoke_gemini_json  # noqa: E402
 from app.services.web_blog_publisher import build_kigaldev_markdown  # noqa: E402
 
 
@@ -299,5 +305,135 @@ def test_blog_publish_brevo_gmb_connectors_and_raw_upload() -> None:
             assert ext_data["stream_url"].startswith("/api/v1/media/file/")
             stream_res = client.get(ext_data["stream_url"])
             assert stream_res.status_code == 200
+        finally:
+            client.delete(f"/api/v1/projects/{pid}")
+
+
+def test_anti_slop_smart_trim_and_gemini_thinking_budget() -> None:
+    # 1. _smart_trim never cuts mid-word or ends in a dangling Spanish preposition
+    long_text = (
+        "Uso de inteligencia artificial en empresas españolas para el ahorro de tiempo en "
+        "departamentos comerciales y operativos sin complicaciones innecesarias."
+    )
+    trimmed = _smart_trim(long_text, 62)
+    assert len(trimmed) <= 62
+    last_word = trimmed.split()[-1].lower().strip(".,;:")
+    assert last_word not in {"de", "en", "para", "el", "la", "y", "con"}
+
+    # 2. detect_ai_slop catches Spanish AI clichés and _humanize_spanish_text cleans them
+    sloppy = (
+        "En el dinámico mundo actual, sin lugar a dudas es fundamental que "
+        "lleva tu negocio al siguiente nivel con soluciones innovadoras."
+    )
+    assert len(detect_ai_slop(sloppy)) >= 4
+    cleaned = _humanize_spanish_text(sloppy, strip_markdown=True)
+    assert detect_ai_slop(cleaned) == []
+
+    # 3. invoke_gemini_json disables thinkingBudget on gemini-2.5 models so output never truncates
+    captured_payload: dict[str, object] = {}
+
+    async def fake_gemini_post(self, url, **kwargs):
+        captured_payload.update(kwargs.get("json") or {})
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {"content": {"parts": [{"text": '{"ok": true, "hook": "Dato real sin cortes."}'}]}}
+                ]
+            },
+            request=httpx.Request("POST", url),
+        )
+
+    import asyncio
+
+    with patch.object(httpx.AsyncClient, "post", new=fake_gemini_post):
+        out = asyncio.run(
+            invoke_gemini_json(
+                api_key="test-key",
+                system_prompt="Eres editor.",
+                user_prompt="Dame JSON.",
+                model="gemini-2.5-flash",
+            )
+        )
+    assert out and out["ok"] is True
+    gen_cfg = captured_payload.get("generationConfig", {})
+    assert isinstance(gen_cfg, dict)
+    assert gen_cfg.get("maxOutputTokens", 0) >= 8192
+    assert gen_cfg.get("thinkingConfig") == {"thinkingBudget": 0}
+
+
+def test_all_eight_steps_zero_slop_and_clean_endings_long_headline() -> None:
+    dangling = {"de", "del", "en", "para", "el", "la", "y", "con", "por", "sin", "al"}
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/v1/projects",
+            json={
+                "working_title": (
+                    "Uso de inteligencia artificial en empresas españolas: el 70% de las grandes "
+                    "compañías ya la emplea frente al 30%-35% de las pymes"
+                ),
+                "target_duration": "STANDARD_SHORT",
+                "conversion_goal": "EMAIL_LEAD_CAPTURE",
+                "tam_classification": "CORE_80",
+                "impact": 9.0,
+                "confidence": 8.5,
+                "ease": 8.5,
+                "target_platforms": ["LinkedIn", "Instagram"],
+                "auto_generate_script": False,
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        pid = resp.json()["id"]
+        try:
+            for step in ("article", "linkedin", "reels", "carousel", "email", "stories", "gmb", "twitter"):
+                gen = client.post(
+                    f"/api/v1/projects/{pid}/campaign-kit/generate",
+                    json={
+                        "step": step,
+                        "reel_count": 3,
+                        "story_count": 4,
+                        "slide_count": 7,
+                        "twitter_mode": "thread",
+                        "thread_count": 3,
+                    },
+                )
+                assert gen.status_code == 200, f"Step {step} failed: {gen.text}"
+
+            kit = client.get(f"/api/v1/projects/{pid}/campaign-kit").json()
+            art = kit["article_payload"]
+            assert art["seo_score"]["checks"]["anti_slop_ok"] is True
+            assert detect_ai_slop(art["body_markdown"]) == []
+
+            li = kit["linkedin_payload"]
+            assert detect_ai_slop(li["hook"] + "\n" + li["post_body"]) == []
+            assert li["hook"].split()[-1].lower().strip(".,;:") not in dangling
+
+            for r in kit["reels_payload"]:
+                assert len(r["blocks"]) >= 4
+                assert len(r["youtube_shorts_title"]) <= 60
+                assert detect_ai_slop(r["hook_0_3s"] + "\n" + r["instagram_caption"]) == []
+
+            car = kit["carousel_payload"]
+            assert len(car["slides"]) == 7
+            assert detect_ai_slop(car["caption"]) == []
+            for s in car["slides"]:
+                assert s["headline"].split()[-1].lower().strip(".,;:") not in dangling
+
+            em = kit["email_payload"]
+            assert all(len(sub) <= 55 for sub in em["subject_options"])
+            assert detect_ai_slop(em["body_markdown"]) == []
+
+            sts = kit["stories_payload"]
+            assert sts[0]["poll_question"].split()[-1].lower().strip(".,;:?¿") not in dangling
+            assert detect_ai_slop("\n".join(s["on_screen_text"] for s in sts)) == []
+
+            gmb = kit["gmb_payload"]
+            assert len(gmb["summary_text"]) <= 1500
+            assert detect_ai_slop(gmb["summary_text"]) == []
+
+            tw = kit["twitter_payload"]
+            assert len(tw["tweets"]) == 3
+            assert all(len(t) <= 280 for t in tw["tweets"])
+            assert detect_ai_slop("\n".join(tw["tweets"])) == []
         finally:
             client.delete(f"/api/v1/projects/{pid}")

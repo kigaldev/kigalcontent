@@ -2,7 +2,15 @@
 
 import React from "react";
 import { Check, Copy, ExternalLink, Mail, Send, Sparkles } from "lucide-react";
+import {
+  countWords,
+  detectSpanishSlop,
+  formatPlainSocialText,
+  hasAbruptCutoff,
+  inferSiteLabel,
+} from "@/lib/copyQuality";
 import type { EmailNewsletterPayload } from "@/types/engine";
+import { StepQualityBar } from "./StepQualityBar";
 
 interface Step5EmailNewsletterProps {
   email: EmailNewsletterPayload;
@@ -33,11 +41,21 @@ export function Step5EmailNewsletter({
 }: Step5EmailNewsletterProps) {
   const subjects = email.subject_options ?? [];
   const selectedSubject = email.selected_subject ?? subjects[0] ?? "";
+  const previewText = email.preview_text ?? "";
   const bodyMarkdown = email.body_markdown ?? "";
+  const cleanPreviewBody = formatPlainSocialText(bodyMarkdown);
   const ctaLabel = email.cta_label ?? "Leer el artículo completo →";
   const ctaUrl = email.cta_url || articleUrl;
+  const siteInfo = inferSiteLabel(ctaUrl || articleUrl);
 
-  const plainEmail = `Asunto: ${selectedSubject}\n\n${bodyMarkdown}\n\n${ctaLabel}: ${ctaUrl}`.trim();
+  const wordCount = countWords(cleanPreviewBody);
+  const slopMatches = detectSpanishSlop(`${selectedSubject}\n${previewText}\n${cleanPreviewBody}`);
+  const cutoffDetected =
+    hasAbruptCutoff(selectedSubject) ||
+    hasAbruptCutoff(previewText) ||
+    hasAbruptCutoff(cleanPreviewBody);
+
+  const plainEmail = `Asunto: ${selectedSubject}\n\n${cleanPreviewBody}\n\n${ctaLabel}: ${ctaUrl}`.trim();
 
   return (
     <div className="space-y-5">
@@ -45,7 +63,7 @@ export function Step5EmailNewsletter({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-              Paso 5 de 8 · Newsletter a tu Base de Datos
+              Paso 5 de 8 · Newsletter a tu Base de Datos ({siteInfo.domain})
             </span>
             <h3 className="text-lg font-bold text-white mt-0.5 flex items-center gap-2">
               <Mail className="w-5 h-5 text-amber-400" />
@@ -57,7 +75,7 @@ export function Step5EmailNewsletter({
           </div>
           {email.send_status && (
             <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-xs font-bold text-emerald-300">
-              Estado Brevo: {email.send_status}
+              Estado envío: {email.send_status}
             </span>
           )}
         </div>
@@ -80,15 +98,47 @@ export function Step5EmailNewsletter({
             {generating ? "Redactando email..." : "Crear Email Resumen"}
           </button>
         </div>
+
+        <StepQualityBar
+          title="Calidad Email"
+          checks={[
+            {
+              label: `Asunto ${selectedSubject.length}/55c`,
+              ok: selectedSubject.trim().length >= 10 && selectedSubject.length <= 58,
+            },
+            {
+              label: `Preview ${previewText.length}/90c`,
+              ok: previewText.trim().length >= 15 && previewText.length <= 95,
+            },
+            {
+              label: `${wordCount} palabras (110–260)`,
+              ok: wordCount >= 110 && wordCount <= 260,
+            },
+            { label: "Enlace CTA listo", ok: Boolean(ctaUrl.trim()) },
+            { label: "Sin cortes", ok: !cutoffDetected && wordCount > 0 },
+            { label: "Tono humano", ok: slopMatches.length === 0 },
+          ]}
+          slopMatches={slopMatches}
+          cutoffDetected={cutoffDetected}
+        />
       </div>
 
       <div className="grid lg:grid-cols-12 gap-5">
         <div className="lg:col-span-6 rounded-2xl border border-slate-700/80 bg-slate-900/85 p-5 space-y-4">
-          {subjects.length > 0 && (
-            <div className="space-y-1.5">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
               <label className="block text-xs font-bold text-slate-200">
                 1. Elige o edita el Asunto del correo
               </label>
+              <span
+                className={`text-xs font-mono font-bold ${
+                  selectedSubject.length <= 58 ? "text-emerald-400" : "text-rose-400"
+                }`}
+              >
+                {selectedSubject.length}/55
+              </span>
+            </div>
+            {subjects.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pb-1">
                 {subjects.map((sub, i) => (
                   <button
@@ -105,31 +155,44 @@ export function Step5EmailNewsletter({
                   </button>
                 ))}
               </div>
-              <input
-                type="text"
-                value={selectedSubject}
-                onChange={(e) => onChangeEmail({ ...email, selected_subject: e.target.value })}
-                className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-2.5 text-sm font-semibold text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-bold text-slate-200 mb-1">
-              2. Texto previo (Preview text en bandeja de entrada)
-            </label>
+            )}
             <input
               type="text"
-              value={email.preview_text ?? ""}
+              value={selectedSubject}
+              onChange={(e) => onChangeEmail({ ...email, selected_subject: e.target.value })}
+              placeholder="Ej: Lo que frena la IA en muchas pymes"
+              className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-2.5 text-sm font-semibold text-white focus:outline-none focus:border-amber-400"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-slate-200">
+                2. Texto previo (Preview text en bandeja de entrada)
+              </label>
+              <span
+                className={`text-xs font-mono font-bold ${
+                  previewText.length <= 95 ? "text-emerald-400" : "text-rose-400"
+                }`}
+              >
+                {previewText.length}/90
+              </span>
+            </div>
+            <input
+              type="text"
+              value={previewText}
               onChange={(e) => onChangeEmail({ ...email, preview_text: e.target.value })}
               className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-2 text-xs text-slate-200 focus:outline-none focus:border-amber-400"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-200 mb-1">
-              3. Cuerpo del Email
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-slate-200">
+                3. Cuerpo del Email
+              </label>
+              <span className="text-[11px] font-mono text-slate-400">{wordCount} palabras</span>
+            </div>
             <textarea
               rows={9}
               value={bodyMarkdown}
@@ -161,15 +224,20 @@ export function Step5EmailNewsletter({
         </div>
 
         <div className="lg:col-span-6 rounded-2xl border border-slate-700/80 bg-slate-900/85 p-5 space-y-4">
-          <h4 className="text-sm font-bold text-white">Vista Previa del Correo</h4>
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-sm font-bold text-white">Vista Previa del Correo</h4>
+            <span className="text-[10px] font-semibold text-amber-300 bg-amber-500/10 border border-amber-400/30 px-2 py-0.5 rounded-full">
+              {siteInfo.domain}
+            </span>
+          </div>
           <div className="rounded-xl border border-slate-700 bg-white text-slate-900 p-5 space-y-4 shadow-lg">
             <div className="border-b border-slate-200 pb-3">
               <p className="text-xs text-slate-500">Asunto:</p>
               <p className="text-base font-bold text-slate-950">{selectedSubject || "Sin asunto todavía"}</p>
-              {email.preview_text && <p className="text-xs text-slate-500 mt-0.5">{email.preview_text}</p>}
+              {previewText && <p className="text-xs text-slate-500 mt-0.5">{previewText}</p>}
             </div>
             <div className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
-              {bodyMarkdown || "Pulsa 'Crear Email Resumen' para redactar el correo."}
+              {cleanPreviewBody || "Pulsa 'Crear Email Resumen' para redactar el correo."}
             </div>
             {ctaUrl && (
               <div className="pt-2">
