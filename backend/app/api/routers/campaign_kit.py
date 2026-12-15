@@ -36,6 +36,7 @@ from app.services.llm.campaign_kit_generator import (
 from app.services.publishing_scheduler import resolve_effective_social_credential
 from app.services.skill_llm_router import get_llm_router
 from app.services.web_blog_publisher import parse_website_blog_config, publish_blog_article
+from app.services.web_research_service import research_topic_or_url
 
 router = APIRouter()
 
@@ -288,6 +289,44 @@ async def generate_campaign_kit_step(
         "step": body.step,
         "engine": provider_used,
         "used_ai_llm": used_ai,
+    }
+
+
+@router.post("/projects/{project_id}/campaign-kit/research")
+async def research_campaign_topic_endpoint(
+    project_id: uuid.UUID,
+    payload: dict[str, Any],
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Research a topic or scrape a reference URL (Firecrawl / Jina Reader) and optionally append to context_notes."""
+    project, _ = await _get_or_create_kit(project_id, db)
+    query = str(payload.get("query") or "").strip()
+    url = str(payload.get("url") or "").strip()
+    append_to_notes = bool(payload.get("append_to_notes", True))
+
+    if not query and not url:
+        query = project.working_title
+
+    firecrawl_key, _, _, _ = await resolve_effective_social_credential(db, "firecrawl")
+    try:
+        result = await research_topic_or_url(query=query, url=url, api_key=firecrawl_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    summary_md = str(result.get("summary_markdown") or "").strip()
+    if append_to_notes and summary_md:
+        header = f"\n\n--- INVESTIGACIÓN WEB ({result.get('provider', 'web').upper()}) ---\n"
+        existing = (project.context_notes or "").strip()
+        combined = f"{existing}{header}{summary_md}".strip()
+        project.context_notes = combined[:12000]
+        await db.commit()
+        await db.refresh(project)
+
+    return {
+        "provider": result.get("provider", "jina_reader"),
+        "sources": result.get("sources", []),
+        "summary_markdown": summary_md,
+        "context_notes": project.context_notes or "",
     }
 
 

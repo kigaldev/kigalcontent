@@ -935,6 +935,20 @@ export const apiClient = {
       body: JSON.stringify(payload ?? {}),
     }),
 
+  researchCampaignTopic: (
+    projectId: string,
+    payload: { query?: string; url?: string; append_to_notes?: boolean }
+  ) =>
+    requestJson<{
+      provider: string;
+      sources: Array<{ title: string; url: string; snippet: string }>;
+      summary_markdown: string;
+      context_notes: string;
+    }>(`/projects/${projectId}/campaign-kit/research`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   sendCampaignEmail: (
     projectId: string,
     payload: { send_now: boolean; test_email?: string | null }

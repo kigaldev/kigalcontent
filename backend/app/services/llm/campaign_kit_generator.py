@@ -120,6 +120,10 @@ _AI_SLOP_RULES: list[tuple[str, str, str]] = [
     (r"\bpotencia tu (?:empresa|negocio|productividad)\b", "potencia tu negocio", "ordena tu operativa"),
     (r"\brevoluciona tu (?:empresa|negocio|forma de trabajar)\b", "revoluciona tu negocio", "simplifica tu operativa"),
     (r"\ben conclusi[oó]n,?\s*", "en conclusión", "En definitiva, "),
+    (r"\badem[aá]s,\s*cabe se[ñn]alar que\s*", "además, cabe señalar que", ""),
+    (r"\bes importante tener en cuenta que\s*", "es importante tener en cuenta que", ""),
+    (r"\ben [uú]ltima instancia,?\s*", "en última instancia", "al final, "),
+    (r"\ben un mundo donde\s*", "en un mundo donde", "cuando "),
 ]
 
 ANTI_SLOP_VOICE_RULES = (
@@ -233,6 +237,9 @@ def _humanize_spanish_text(text: str, *, strip_markdown: bool = False) -> str:
     # Collapse excessive em-dashes and repeated marketing emojis
     out = re.sub(r"\s+—\s+", ", ", out)
     out = re.sub(r"[🚀✨🔥💡📌⚡]{2,}", lambda m: m.group(0)[0], out)
+    # Humanizer rule: replace inline em-dashes (—) with natural commas while preserving markdown/list lines
+    out = re.sub(r"(?<=\w)\s+—\s+(?=\w)", ", ", out)
+    out = re.sub(r"—", ", ", out)
 
     if strip_markdown:
         out = re.sub(r"^#{1,6}\s+(.+)$", r"\1", out, flags=re.MULTILINE)

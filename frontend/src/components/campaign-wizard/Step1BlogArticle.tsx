@@ -20,6 +20,7 @@ import {
   Workflow,
 } from "lucide-react";
 import type { BlogArticlePayload, BlogTargetSite, ContentProject } from "@/types/engine";
+import { apiClient } from "@/lib/api";
 import { detectSpanishSlop, hasAbruptCutoff } from "@/lib/copyQuality";
 import { BlogArticleReaderPreview } from "./BlogArticleReaderPreview";
 import { StepQualityBar } from "./StepQualityBar";
@@ -223,6 +224,40 @@ export function Step1BlogArticle({
   }, [openManualIdeaSignal]);
   const [ideaFilterMode, setIdeaFilterMode] = useState<"n8n" | "all">("n8n");
   const [ideaSearch, setIdeaSearch] = useState("");
+  const [researchInput, setResearchInput] = useState("");
+  const [researchingWeb, setResearchingWeb] = useState(false);
+  const [researchResult, setResearchResult] = useState<{
+    provider: string;
+    sources: Array<{ title: string; url: string; snippet: string }>;
+    error?: string;
+  } | null>(null);
+
+  const handleResearchWeb = async () => {
+    if (!activeProject) return;
+    const raw = researchInput.trim();
+    const isUrl = /^https?:\/\//i.test(raw);
+    setResearchingWeb(true);
+    setResearchResult(null);
+    try {
+      const res = await apiClient.researchCampaignTopic(activeProject.id, {
+        url: isUrl ? raw : undefined,
+        query: isUrl ? undefined : raw || activeProject.working_title,
+        append_to_notes: true,
+      });
+      setResearchResult({
+        provider: res.provider,
+        sources: res.sources || [],
+      });
+    } catch (err) {
+      setResearchResult({
+        provider: "error",
+        sources: [],
+        error: err instanceof Error ? err.message : "No se pudo investigar la web.",
+      });
+    } finally {
+      setResearchingWeb(false);
+    }
+  };
   const [manualTitle, setManualTitle] = useState("");
   const [manualNotes, setManualNotes] = useState("");
 
@@ -722,6 +757,66 @@ export function Step1BlogArticle({
             {generating ? "Redactando..." : article.body_markdown ? "Reescribir con IA" : "Redactar Artículo con IA"}
           </button>
         </div>
+
+        {/* Conector Firecrawl / Web Reader para enriquecer con fuentes reales */}
+        {activeProject && (
+          <div className="rounded-xl bg-[#050811] border border-slate-800/90 p-3 space-y-2">
+            <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+              <div className="flex items-center gap-2 text-xs font-semibold text-cyan-300 shrink-0">
+                <Globe className="w-4 h-4" />
+                <span>Investigar fuentes reales (Firecrawl)</span>
+              </div>
+              <input
+                type="text"
+                value={researchInput}
+                onChange={(e) => setResearchInput(e.target.value)}
+                placeholder="Pega una URL de referencia o deja vacío para investigar el tema actual..."
+                className="flex-1 rounded-lg bg-[#090F1E] border border-slate-700/80 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+              />
+              <button
+                type="button"
+                disabled={researchingWeb}
+                onClick={handleResearchWeb}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-cyan-500/35 text-cyan-200 text-xs font-semibold transition disabled:opacity-60 shrink-0"
+              >
+                <Search className="w-3.5 h-3.5" />
+                {researchingWeb ? "Buscando..." : "Extraer datos web"}
+              </button>
+            </div>
+            {researchResult && (
+              <div className="text-xs pt-1">
+                {researchResult.error ? (
+                  <p className="text-amber-300">{researchResult.error}</p>
+                ) : (
+                  <div className="space-y-1 text-emerald-300">
+                    <p>
+                      ✓ Datos añadidos al contexto del proyecto ({researchResult.provider === "firecrawl" ? "Firecrawl API" : "Web Reader integrado"}). Ya puedes pulsar &quot;Redactar Artículo con IA&quot;.
+                    </p>
+                    {researchResult.sources.length > 0 && (
+                      <div className="flex flex-wrap gap-2 text-[11px] text-slate-300">
+                        {researchResult.sources.map((s, idx) =>
+                          s.url ? (
+                            <a
+                              key={idx}
+                              href={s.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="underline decoration-cyan-500/50 hover:text-cyan-200 truncate max-w-[260px]"
+                            >
+                              {s.title || s.url}
+                            </a>
+                          ) : (
+                            <span key={idx}>{s.title}</span>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Simple Traffic-Light SEO / GEO / AEO + Anti-Slop Strip */}
         <StepQualityBar

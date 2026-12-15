@@ -330,6 +330,14 @@ const VISUAL_AI_PROVIDERS = [
     portalUrl: "https://console.apify.com/settings/integrations",
     portalLabel: "Obtener API Token en Apify",
   },
+  {
+    channel: "firecrawl" as const,
+    title: "🔥 Firecrawl (Investigación Web y Scraping SEO/GEO)",
+    subtitle: "Opcional: añade tu clave de Firecrawl para investigar fuentes y extraer URLs a Markdown limpio en el Paso 1 (sin clave usa el lector web gratuito integrado)",
+    placeholder: "fc-... (API Key de Firecrawl)",
+    portalUrl: "https://www.firecrawl.dev/app/api-keys",
+    portalLabel: "Obtener API Key en Firecrawl",
+  },
 ];
 
 export const SocialCredentialsSettings: React.FC = () => {
@@ -380,6 +388,7 @@ export const SocialCredentialsSettings: React.FC = () => {
     gemini_nano_banana: "",
     canva: "",
     apify: "",
+    firecrawl: "",
   });
   const [savingVisualKey, setSavingVisualKey] = useState<string | null>(null);
   const [testingVisualKey, setTestingVisualKey] = useState<string | null>(null);
@@ -454,7 +463,7 @@ export const SocialCredentialsSettings: React.FC = () => {
   }, [ollamaDetectedModels]);
 
   const handleSaveVisualKey = async (
-    channel: "openai_gpt_images" | "gemini_nano_banana" | "canva" | "apify"
+    channel: "openai_gpt_images" | "gemini_nano_banana" | "canva" | "apify" | "firecrawl"
   ) => {
     const rawKey = (visualApiKeys[channel] || "").trim();
     if (!rawKey) {
@@ -493,7 +502,7 @@ export const SocialCredentialsSettings: React.FC = () => {
   };
 
   const handleTestVisualKey = async (
-    channel: "openai_gpt_images" | "gemini_nano_banana" | "canva" | "apify"
+    channel: "openai_gpt_images" | "gemini_nano_banana" | "canva" | "apify" | "firecrawl"
   ) => {
     setTestingVisualKey(channel);
     try {

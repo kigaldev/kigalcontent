@@ -83,27 +83,37 @@ AGENT_DEFINITIONS: list[tuple[str, str, str]] = [
 SKILL_PACK_MAP: dict[str, tuple[str, list[str]]] = {
     "blog_omnichannel_director": (
         "skills_pack/blog_seo_omnichannel.md",
-        ["seo-optimizer", "seo-fundamentals", "copywriting", "social-content", "humanizer"],
+        [
+            "seo-optimizer",
+            "seo-y-geo",
+            "seo-fundamentals",
+            "copywriting",
+            "marketing-skills",
+            "social-content",
+            "humanizer",
+            "no-ai-slop",
+            "firecrawl",
+        ],
     ),
     "researcher_strategist": (
         "skills_pack/ideation_radar_hooks.md",
-        ["viral-hook-writer", "hooklab", "trend-spotter", "marketing-psychology"],
+        ["viral-hook-writer", "hooklab", "trend-spotter", "last30days", "firecrawl", "marketing-psychology"],
     ),
     "director_scriptwriter": (
         "skills_pack/script_reels_director.md",
-        ["reel-scripter", "hooklab-scriptgen", "b-roll-shot-list", "humanizer"],
+        ["viral-reel-studio", "hyperframes", "reel-scripter", "hooklab-scriptgen", "b-roll-shot-list", "humanizer"],
     ),
     "publisher_distributor": (
         "skills_pack/social_copy_multichannel.md",
-        ["social-content", "caption-and-hashtags", "linkedin-thought-leadership", "copywriting", "humanizer"],
+        ["social-content", "caption-and-hashtags", "linkedin-thought-leadership", "copywriting", "marketing-skills", "humanizer"],
     ),
     "postproducer_editor": (
         "skills_pack/script_reels_director.md",
-        ["reels-de-prueba", "on-screen-text-writer"],
+        ["hyperframes", "reels-de-prueba", "remotion-skills", "ffmpeg-skill", "on-screen-text-writer"],
     ),
     "orchestrator": (
         "skills_pack/dm_paid_ads_conversion.md",
-        ["dm-script-writer", "paid-social-brief", "marketing-demand-acquisition"],
+        ["oh-my-claudecode", "agency-agents", "claude-mem", "dm-script-writer", "marketing-demand-acquisition"],
     ),
     "dm_ads": (
         "skills_pack/dm_paid_ads_conversion.md",
@@ -111,11 +121,11 @@ SKILL_PACK_MAP: dict[str, tuple[str, list[str]]] = {
     ),
     "analytics_experimenter": (
         "skills_pack/analytics_rmta_seo.md",
-        ["analytics-readout", "social-analytics-report", "best-time-scheduler", "seo-optimizer"],
+        ["analytics-readout", "social-analytics-report", "seo-optimizer", "seo-y-geo"],
     ),
     "visual_prompt_director": (
         "skills_pack/visual_prompt_director.md",
-        ["canvas-design", "design-taste", "carousel-builder", "viral-carousel", "cover-thumbnail-brief", "senior-prompt-engineer"],
+        ["canvas-design", "design-taste", "ui-ux-pro-max", "diagram-design", "21st-dev", "cover-thumbnail-brief"],
     ),
 }
 
