@@ -372,10 +372,25 @@ export interface AnalyticsOverview {
     likes: number;
     comments: number;
     shares: number;
+    web_clicks?: number;
+    leads?: number;
     hold_rate_3s: number | null;
     completion_rate: number | null;
     has_metrics: boolean;
     metrics_source: string;
+  }>;
+  campaign_summaries?: Array<{
+    project_id: string;
+    asset_code: string;
+    title: string;
+    target_site: string;
+    article_url: string;
+    published_steps_count: number;
+    published_channels: Partial<Record<CampaignStepId, PublishedChannelStatus>>;
+    total_views: number;
+    total_clicks: number;
+    total_interactions: number;
+    total_leads: number;
   }>;
   channel_connections?: Array<{
     channel: string;
@@ -837,6 +852,13 @@ export interface TwitterCampaignPayload {
   hashtags?: string[];
 }
 
+export interface PublishedChannelStatus {
+  published: boolean;
+  published_url?: string;
+  published_at?: string | null;
+  notes?: string;
+}
+
 export interface CampaignKit {
   id: string;
   project_id: string;
@@ -851,5 +873,6 @@ export interface CampaignKit {
   stories_payload: InstagramStoryPayload[];
   gmb_payload: GmbPostPayload;
   twitter_payload: TwitterCampaignPayload;
+  published_channels?: Partial<Record<CampaignStepId, PublishedChannelStatus>>;
   updated_at?: string | null;
 }

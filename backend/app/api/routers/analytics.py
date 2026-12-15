@@ -18,6 +18,7 @@ from app.core.crypto import decrypt_secret
 from app.core.url_safety import sanitize_upstream_error
 from app.db.session import get_db
 from app.models.entities import (
+    CampaignKit,
     ContentProject,
     HookVaultEntry,
     LearnedRule,
@@ -70,6 +71,9 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
     ).scalars().all()
     projects_by_id = {p.id: p for p in all_projects}
 
+    all_kits = (await db.execute(select(CampaignKit))).scalars().all()
+    kits_by_project = {k.project_id: k for k in all_kits}
+
     published_social_posts = (
         await db.execute(
             select(SocialPost)
@@ -81,13 +85,32 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
         )
     ).scalars().all()
 
+    step_to_channel_label = {
+        "article": "Blog Web",
+        "linkedin": "LinkedIn",
+        "reels": "Reels / Vídeo",
+        "carousel": "Instagram Carrusel",
+        "email": "Email Newsletter",
+        "stories": "Instagram Stories",
+        "gmb": "Google Business",
+        "twitter": "X / Twitter",
+    }
+
     published_items: list[dict[str, Any]] = []
+    covered_project_channels: set[tuple[Any, str]] = set()
     covered_project_ids: set[Any] = set()
     for sp in published_social_posts:
         proj = projects_by_id.get(sp.project_id)
         snap = latest_snap_by_post.get(sp.id)
         live_m = (sp.metadata_payload or {}).get("live_metrics") or {}
         covered_project_ids.add(sp.project_id)
+        covered_project_channels.add((sp.project_id, sp.channel))
+        views_val = snap.view_count if snap else int(live_m.get("views") or 0)
+        likes_val = int(live_m.get("likes") or 0)
+        comments_val = int(live_m.get("comments") or 0)
+        shares_val = int(live_m.get("shares") or 0)
+        clicks_val = int(live_m.get("web_clicks") or 0)
+        leads_val = int(live_m.get("leads") or 0)
         published_items.append(
             {
                 "post_id": str(sp.id),
@@ -98,16 +121,68 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
                 "external_platform_id": sp.external_platform_id,
                 "canonical_url": sp.canonical_url,
                 "published_at": (sp.published_at or sp.created_at).isoformat() if (sp.published_at or sp.created_at) else None,
-                "view_count": snap.view_count if snap else int(live_m.get("views") or 0),
-                "likes": int(live_m.get("likes") or 0),
-                "comments": int(live_m.get("comments") or 0),
-                "shares": int(live_m.get("shares") or 0),
+                "view_count": views_val,
+                "likes": likes_val,
+                "comments": comments_val,
+                "shares": shares_val,
+                "web_clicks": clicks_val,
+                "leads": leads_val,
                 "hold_rate_3s": snap.hold_rate_3s if snap else None,
                 "completion_rate": snap.completion_rate if snap else None,
-                "has_metrics": bool(snap is not None or int(live_m.get("views") or 0) > 0 or int(live_m.get("likes") or 0) > 0),
+                "has_metrics": bool(
+                    snap is not None or views_val > 0 or likes_val > 0 or clicks_val > 0 or leads_val > 0
+                ),
                 "metrics_source": str(live_m.get("source") or ("snapshot" if snap else "pending")),
             }
         )
+
+    # Also include every channel marked as published inside the 8-step CampaignKit
+    for kit in all_kits:
+        proj = projects_by_id.get(kit.project_id)
+        if not proj:
+            continue
+        pub_map = kit.published_channels if isinstance(kit.published_channels, dict) else {}
+        for step_key, label in step_to_channel_label.items():
+            entry = pub_map.get(step_key)
+            is_pub = isinstance(entry, dict) and bool(entry.get("published"))
+            if step_key == "article" and not is_pub and kit.article_status == "PUBLISHED":
+                is_pub = True
+            if not is_pub:
+                continue
+            if (proj.id, label) in covered_project_channels:
+                continue
+            covered_project_ids.add(proj.id)
+            covered_project_channels.add((proj.id, label))
+            pub_url = (
+                str(entry.get("published_url") or "").strip()
+                if isinstance(entry, dict)
+                else ""
+            ) or (kit.article_url if step_key == "article" else "")
+            pub_at = (
+                entry.get("published_at") if isinstance(entry, dict) else None
+            ) or (kit.updated_at.isoformat() if kit.updated_at else proj.created_at.isoformat())
+            published_items.append(
+                {
+                    "post_id": None,
+                    "project_id": str(proj.id),
+                    "asset_code": proj.asset_code,
+                    "title": (kit.article_payload or {}).get("title") or proj.working_title,
+                    "channel": label,
+                    "external_platform_id": None,
+                    "canonical_url": pub_url or None,
+                    "published_at": pub_at,
+                    "view_count": 0,
+                    "likes": 0,
+                    "comments": 0,
+                    "shares": 0,
+                    "web_clicks": 0,
+                    "leads": 0,
+                    "hold_rate_3s": None,
+                    "completion_rate": None,
+                    "has_metrics": False,
+                    "metrics_source": "pending",
+                }
+            )
 
     for proj in all_projects:
         if proj.id in covered_project_ids:
@@ -128,12 +203,56 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
                     "likes": 0,
                     "comments": 0,
                     "shares": 0,
+                    "web_clicks": 0,
+                    "leads": 0,
                     "hold_rate_3s": None,
                     "completion_rate": None,
                     "has_metrics": False,
                     "metrics_source": "pending",
                 }
             )
+
+    # Aggregate campaign-level summaries (from CampaignKit + live metrics)
+    items_by_proj: dict[str, list[dict[str, Any]]] = {}
+    for item in published_items:
+        items_by_proj.setdefault(item["project_id"], []).append(item)
+
+    campaign_summaries: list[dict[str, Any]] = []
+    for proj in all_projects:
+        kit = kits_by_project.get(proj.id)
+        pid_str = str(proj.id)
+        proj_items = items_by_proj.get(pid_str, [])
+        pub_map = (kit.published_channels if kit and isinstance(kit.published_channels, dict) else {})
+        pub_steps_count = sum(
+            1 for v in pub_map.values() if isinstance(v, dict) and v.get("published")
+        )
+        if kit and kit.article_status == "PUBLISHED" and not (
+            isinstance(pub_map.get("article"), dict) and pub_map["article"].get("published")
+        ):
+            pub_steps_count += 1
+        if pub_steps_count == 0 and not proj_items:
+            continue
+
+        art = (kit.article_payload or {}) if kit else {}
+        target_site = str(art.get("target_site") or ("kikegallego" if "kikegallego.com" in (kit.article_url if kit else "") else "kigaldev"))
+        campaign_summaries.append(
+            {
+                "project_id": pid_str,
+                "asset_code": proj.asset_code,
+                "title": str(art.get("title") or proj.working_title),
+                "target_site": target_site,
+                "article_url": (kit.article_url if kit else "") or "",
+                "published_steps_count": pub_steps_count,
+                "published_channels": pub_map,
+                "total_views": sum(int(i.get("view_count") or 0) for i in proj_items),
+                "total_clicks": sum(int(i.get("web_clicks") or 0) for i in proj_items),
+                "total_interactions": sum(
+                    int(i.get("likes") or 0) + int(i.get("comments") or 0) + int(i.get("shares") or 0)
+                    for i in proj_items
+                ),
+                "total_leads": sum(int(i.get("leads") or 0) for i in proj_items),
+            }
+        )
 
     db_creds = {
         c.channel.lower(): c
@@ -233,6 +352,7 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
             for h in hooks
         ],
         "published_posts": published_items,
+        "campaign_summaries": campaign_summaries,
         "channel_connections": channel_connections,
     }
 
@@ -477,6 +597,8 @@ async def record_manual_analytics_snapshot(
         "likes": body.likes,
         "comments": body.comments,
         "shares": body.shares,
+        "web_clicks": body.web_clicks,
+        "leads": body.leads,
         "source": "manual_verified",
         "synced_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -536,6 +658,8 @@ async def record_manual_analytics_snapshot(
         "likes": body.likes,
         "comments": body.comments,
         "shares": body.shares,
+        "web_clicks": body.web_clicks,
+        "leads": body.leads,
     }
 
 

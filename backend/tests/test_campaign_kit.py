@@ -437,3 +437,80 @@ def test_all_eight_steps_zero_slop_and_clean_endings_long_headline() -> None:
             assert detect_ai_slop("\n".join(tw["tweets"])) == []
         finally:
             client.delete(f"/api/v1/projects/{pid}")
+
+
+def test_campaign_publish_tracking_and_results_analytics() -> None:
+    with TestClient(app) as client:
+        pid, _ = _create_sample_project(client)
+        try:
+            # Generate Step 1 so article_url/title exist
+            assert (
+                client.post(f"/api/v1/projects/{pid}/campaign-kit/generate", json={"step": "article"}).status_code
+                == 200
+            )
+
+            # Mark article, linkedin and gmb as published via PUT /campaign-kit
+            upd = client.put(
+                f"/api/v1/projects/{pid}/campaign-kit",
+                json={
+                    "published_channels": {
+                        "article": {
+                            "published": True,
+                            "published_url": "https://kigaldev.com/recursos/como-automatizar-el-onboarding-de-clientes",
+                        },
+                        "linkedin": {
+                            "published": True,
+                            "published_url": "https://www.linkedin.com/feed/update/urn:li:activity:123456/",
+                        },
+                        "gmb": {
+                            "published": True,
+                            "published_url": "https://maps.google.com/?cid=999",
+                        },
+                    }
+                },
+            )
+            assert upd.status_code == 200, upd.text
+            kit_data = upd.json()
+            assert kit_data["article_status"] == "PUBLISHED"
+            assert kit_data["published_channels"]["linkedin"]["published"] is True
+
+            # Record real metrics (including web_clicks and leads)
+            snap = client.post(
+                "/api/v1/analytics/snapshots/manual",
+                json={
+                    "project_id": pid,
+                    "channel": "LinkedIn",
+                    "canonical_url": "https://www.linkedin.com/feed/update/urn:li:activity:123456/",
+                    "window_type": "7d",
+                    "view_count": 1200,
+                    "likes": 44,
+                    "comments": 9,
+                    "shares": 14,
+                    "web_clicks": 85,
+                    "leads": 3,
+                },
+            )
+            assert snap.status_code == 200, snap.text
+            assert snap.json()["web_clicks"] == 85
+            assert snap.json()["leads"] == 3
+
+            ov = client.get("/api/v1/analytics/overview")
+            assert ov.status_code == 200, ov.text
+            overview = ov.json()
+
+            summaries = [s for s in overview.get("campaign_summaries", []) if s["project_id"] == pid]
+            assert len(summaries) == 1
+            summary = summaries[0]
+            assert summary["published_steps_count"] >= 3
+            assert summary["total_views"] >= 1200
+            assert summary["total_clicks"] >= 85
+            assert summary["total_leads"] >= 3
+            assert summary["total_interactions"] >= 67
+
+            proj_posts = [p for p in overview.get("published_posts", []) if p["project_id"] == pid]
+            channels = {p["channel"] for p in proj_posts}
+            assert "LinkedIn" in channels
+            assert "Blog Web" in channels
+            assert "Google Business" in channels
+        finally:
+            client.delete(f"/api/v1/projects/{pid}")

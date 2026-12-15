@@ -1109,6 +1109,8 @@ class ManualAnalyticsSnapshotRequest(BaseModel):
     likes: int = Field(default=0, ge=0)
     comments: int = Field(default=0, ge=0)
     shares: int = Field(default=0, ge=0)
+    web_clicks: int = Field(default=0, ge=0)
+    leads: int = Field(default=0, ge=0)
     hold_rate_3s: float | None = Field(default=None, ge=0, le=100)
     completion_rate: float | None = Field(default=None, ge=0, le=100)
 
@@ -1163,6 +1165,7 @@ class CampaignKitResponse(BaseModel):
     stories_payload: list[dict[str, Any]] = Field(default_factory=list)
     gmb_payload: dict[str, Any] = Field(default_factory=dict)
     twitter_payload: dict[str, Any] = Field(default_factory=dict)
+    published_channels: dict[str, Any] = Field(default_factory=dict)
     updated_at: datetime | None = None
 
 
@@ -1178,6 +1181,7 @@ class CampaignKitUpdateRequest(BaseModel):
     stories_payload: list[dict[str, Any]] | None = None
     gmb_payload: dict[str, Any] | None = None
     twitter_payload: dict[str, Any] | None = None
+    published_channels: dict[str, Any] | None = None
 
 
 class CampaignStepGenerateRequest(BaseModel):

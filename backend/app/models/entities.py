@@ -394,6 +394,7 @@ class CampaignKit(Base):
     stories_payload: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     gmb_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     twitter_payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    published_channels: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
     project: Mapped[ContentProject] = relationship(back_populates="campaign_kit")

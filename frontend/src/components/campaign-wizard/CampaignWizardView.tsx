@@ -24,8 +24,18 @@ import {
 import { useEngineStore } from "@/store/useEngineStore";
 import type { CreatorModalTab } from "@/components/ProfileBubbleMenu";
 import { TeleprompterModal } from "@/components/TeleprompterModal";
-import type { BlogArticlePayload, BlogTargetSite, CampaignKit, CampaignStepId, ContentProject, ReelItemPayload, TwoColumnScriptBlock } from "@/types/engine";
+import type {
+  BlogArticlePayload,
+  BlogTargetSite,
+  CampaignKit,
+  CampaignStepId,
+  ContentProject,
+  PublishedChannelStatus,
+  ReelItemPayload,
+  TwoColumnScriptBlock,
+} from "@/types/engine";
 import { ImportImprovedResultModal } from "./ImportImprovedResultModal";
+import { StepPublishTracker } from "./StepPublishTracker";
 import { Step1BlogArticle } from "./Step1BlogArticle";
 import { Step2LinkedInAdapt } from "./Step2LinkedInAdapt";
 import { Step3ReelsProduction } from "./Step3ReelsProduction";
@@ -196,6 +206,7 @@ export function CampaignWizardView({
         stories_payload: target.stories_payload,
         gmb_payload: target.gmb_payload,
         twitter_payload: target.twitter_payload,
+        published_channels: target.published_channels,
       });
       setKit(saved);
       showToast("success", "Cambios guardados.");
@@ -483,6 +494,40 @@ export function CampaignWizardView({
     showToast("success", summary);
   };
 
+  const handleUpdatePublishStatus = async (
+    stepId: CampaignStepId,
+    nextStatus: PublishedChannelStatus
+  ) => {
+    if (!kit || !projectId) return;
+    const nextChannels = {
+      ...(kit.published_channels || {}),
+      [stepId]: nextStatus,
+    };
+    const nextKit: CampaignKit = {
+      ...kit,
+      published_channels: nextChannels,
+      article_status:
+        stepId === "article"
+          ? nextStatus.published
+            ? "PUBLISHED"
+            : "DRAFT"
+          : kit.article_status,
+    };
+    setKit(nextKit);
+    try {
+      const saved = await apiClient.updateCampaignKit(projectId, {
+        published_channels: nextChannels,
+      });
+      setKit(saved);
+      await onRefresh();
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "No se pudo guardar el estado de publicación"
+      );
+    }
+  };
+
   const handleDownloadMarkdown = () => {
     if (!kit) return;
     const md = buildCurrentArticleMarkdown();
@@ -497,6 +542,9 @@ export function CampaignWizardView({
 
   const activeStep = WIZARD_STEPS[activeStepIdx];
   const completedStepsCount = WIZARD_STEPS.filter((st) => isStepDone(st.id)).length;
+  const publishedStepsCount = WIZARD_STEPS.filter((st) =>
+    Boolean(kit?.published_channels?.[st.id]?.published || (st.id === "article" && kit?.article_status === "PUBLISHED"))
+  ).length;
   const nextPendingStepIdx = WIZARD_STEPS.findIndex((st) => !isStepDone(st.id));
   const hasBrandVoice = Boolean(creatorProfile?.niche?.trim());
 
@@ -509,7 +557,7 @@ export function CampaignWizardView({
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/35 bg-cyan-500/15 px-3 py-1 font-bold text-cyan-200">
               <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
-              Progreso campaña: {completedStepsCount}/8 pasos listos
+              Progreso: {completedStepsCount}/8 listos · {publishedStepsCount}/8 publicados
             </span>
             {nextPendingStepIdx >= 0 && (
               <button
@@ -920,6 +968,22 @@ export function CampaignWizardView({
               onCopy={(k, t, l) => void handleCopy(k, t, l)}
             />
           )}
+
+          {/* Per-Step Publish & URL Tracking Strip */}
+          <StepPublishTracker
+            stepId={activeStep.id}
+            stepNum={activeStep.num}
+            stepTitle={activeStep.shortTitle}
+            status={
+              kit.published_channels?.[activeStep.id] ??
+              (activeStep.id === "article" && kit.article_status === "PUBLISHED"
+                ? { published: true, published_url: kit.article_url }
+                : undefined)
+            }
+            suggestedUrl={activeStep.id === "article" ? kit.article_url : ""}
+            saving={saving}
+            onUpdate={(nextStatus) => void handleUpdatePublishStatus(activeStep.id, nextStatus)}
+          />
 
           {/* Bottom Stepper Navigation */}
           <div className="flex items-center justify-between rounded-2xl border border-slate-700/80 bg-slate-900/85 px-4 py-3">

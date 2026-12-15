@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import uuid
 from typing import Any
 
@@ -135,7 +136,7 @@ async def get_campaign_kit(
     project_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ) -> CampaignKitResponse:
-    _, kit = await _get_or_create_kit(project_id, db)
+    project, kit = await _get_or_create_kit(project_id, db)
     return CampaignKitResponse.model_validate(kit)
 
 
@@ -145,7 +146,7 @@ async def update_campaign_kit(
     body: CampaignKitUpdateRequest,
     db: AsyncSession = Depends(get_db),
 ) -> CampaignKitResponse:
-    _, kit = await _get_or_create_kit(project_id, db)
+    project, kit = await _get_or_create_kit(project_id, db)
     if body.article_slug is not None:
         kit.article_slug = slugify_blog(body.article_slug)
     if body.article_url is not None:
@@ -188,6 +189,35 @@ async def update_campaign_kit(
         tw["tweets"] = tweets
         tw["thread_count"] = len(tweets)
         kit.twitter_payload = tw
+    if body.published_channels is not None:
+        valid_steps = {"article", "linkedin", "reels", "carousel", "email", "stories", "gmb", "twitter"}
+        normalized_pub: dict[str, Any] = dict(kit.published_channels or {})
+        now_iso = datetime.now(timezone.utc).isoformat()
+        for step_key, raw_entry in body.published_channels.items():
+            if step_key not in valid_steps or not isinstance(raw_entry, dict):
+                continue
+            is_pub = bool(raw_entry.get("published", False))
+            pub_url = str(raw_entry.get("published_url") or "").strip()
+            pub_at = raw_entry.get("published_at")
+            if is_pub and not pub_at:
+                pub_at = now_iso
+            elif not is_pub:
+                pub_at = None
+            normalized_pub[step_key] = {
+                "published": is_pub,
+                "published_url": pub_url,
+                "published_at": str(pub_at) if pub_at else None,
+                "notes": str(raw_entry.get("notes") or "").strip(),
+            }
+        kit.published_channels = normalized_pub
+        art_entry = normalized_pub.get("article")
+        if isinstance(art_entry, dict):
+            kit.article_status = "PUBLISHED" if art_entry.get("published") else "DRAFT"
+            if art_entry.get("published_url"):
+                kit.article_url = str(art_entry["published_url"]).strip()
+        if any(isinstance(v, dict) and v.get("published") for v in normalized_pub.values()):
+            if project.current_state in ("INIT", "CAPTURED", "RESEARCHED_TRIAGED", "SCRIPTED_PACKAGED", "HITL_PENDING_PUBLISH"):
+                project.current_state = "PUBLISHED_LIVE"
 
     await db.commit()
     await db.refresh(kit)

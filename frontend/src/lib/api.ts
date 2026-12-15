@@ -688,6 +688,8 @@ export const apiClient = {
     likes: number;
     comments: number;
     shares: number;
+    web_clicks?: number;
+    leads?: number;
     hold_rate_3s?: number | null;
     completion_rate?: number | null;
   }) =>
@@ -699,6 +701,8 @@ export const apiClient = {
       likes: number;
       comments: number;
       shares: number;
+      web_clicks?: number;
+      leads?: number;
     }>("/analytics/snapshots/manual", {
       method: "POST",
       body: JSON.stringify(payload),
