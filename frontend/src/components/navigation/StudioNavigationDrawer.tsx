@@ -4,28 +4,18 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   BarChart3,
-  CalendarClock,
-  Compass,
   Cpu,
-  FileText,
-  KanbanSquare,
-  Megaphone,
-  MessageCircleHeart,
   Plug,
   Plus,
-  Rocket,
   Search,
-  Smartphone,
   Sparkles,
   UserCircle2,
-  Workflow,
   X,
   type LucideIcon,
 } from "lucide-react";
 import {
   useEngineStore,
   type ActiveStudioTab,
-  type PublishingSubTab,
 } from "@/store/useEngineStore";
 import type { CreatorModalTab } from "@/components/ProfileBubbleMenu";
 
@@ -39,9 +29,7 @@ interface DrawerItem {
   title: string;
   description: string;
   icon: LucideIcon;
-  tab?: ActiveStudioTab;
-  publishingSubTab?: PublishingSubTab;
-  action?: "guide";
+  tab: ActiveStudioTab;
   badge?: string;
   badgeTone?: "cyan" | "muted";
 }
@@ -65,29 +53,17 @@ export function StudioNavigationDrawer({
 }: StudioNavigationDrawerProps) {
   const {
     activeTab,
-    publishingSubTab,
     isNavDrawerOpen,
-    isCreationGuideOpen,
     setNavDrawerOpen,
-    setCreationGuideOpen,
     navigateToTool,
-    projects,
-    selectedProjectId,
-    selectedDetail,
     creatorProfile,
     backendOnline,
   } = useEngineStore(
     useShallow((s) => ({
       activeTab: s.activeTab,
-      publishingSubTab: s.publishingSubTab,
       isNavDrawerOpen: s.isNavDrawerOpen,
-      isCreationGuideOpen: s.isCreationGuideOpen,
       setNavDrawerOpen: s.setNavDrawerOpen,
-      setCreationGuideOpen: s.setCreationGuideOpen,
       navigateToTool: s.navigateToTool,
-      projects: s.projects,
-      selectedProjectId: s.selectedProjectId,
-      selectedDetail: s.selectedDetail,
       creatorProfile: s.creatorProfile,
       backendOnline: s.backendOnline,
     }))
@@ -95,10 +71,6 @@ export function StudioNavigationDrawer({
 
   const [query, setQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
-
-  const activeProject =
-    projects.find((p) => p.id === selectedProjectId) ?? selectedDetail?.project ?? null;
-  const isTextOnlyProject = activeProject?.content_format === "TEXT_ONLY";
 
   // Escape key & body scroll lock
   useEffect(() => {
@@ -127,12 +99,12 @@ export function StudioNavigationDrawer({
   const groups: DrawerGroup[] = useMemo(
     () => [
       {
-        id: "inicio",
-        label: "Inicio",
+        id: "produccion",
+        label: "Producción Editorial",
         items: [
           {
             id: "campaign-wizard",
-            title: "Fábrica 8 Pasos (Predeterminada)",
+            title: "Fábrica 8 Pasos",
             description: "Artículo web, LinkedIn, Reels, Carrusel, Email, Stories, Google y X",
             icon: Sparkles,
             tab: "campaign-wizard",
@@ -140,128 +112,38 @@ export function StudioNavigationDrawer({
             badgeTone: "cyan",
           },
           {
-            id: "kanban",
-            title: "Tablero Kanban",
-            description: "Vista de ideas y estados por columna",
-            icon: KanbanSquare,
-            tab: "pipeline",
-            badge: String(projects.length),
-            badgeTone: "cyan",
-          },
-          {
-            id: "guide",
-            title: "Guía Paso a Paso",
-            description: "Asistente interactivo para crear contenido",
-            icon: Compass,
-            action: "guide",
-          },
-          {
-            id: "pub-dm",
-            title: "KigalChat Auto-DM",
-            description: "Respuestas automáticas por palabra clave en cualquier momento",
-            icon: MessageCircleHeart,
-            tab: "publishing-hitl",
-            publishingSubTab: "kigalchat-dm",
-            badge: "DM",
-            badgeTone: "cyan",
-          },
-          {
             id: "inspiration-bank",
             title: "Banco de Inspiración",
-            description: "Sube Reels, imágenes o enlaces para replicar estilos y edición",
+            description: "Referencias visuales y estilos para inyectar en prompts",
             icon: Sparkles,
             tab: "inspiration-bank",
-            badge: "IA",
+            badge: "ESTILO",
             badgeTone: "cyan",
-          },
-        ],
-      },
-      {
-        id: "creacion",
-        label: "Creación de Contenido",
-        items: [
-          {
-            id: "script-studio",
-            title: "Taller de Guiones y Copy",
-            description: "Guión maestro, ganchos, teleprompter y redes",
-            icon: FileText,
-            tab: "script-studio",
-          },
-          {
-            id: "mobile-simulator",
-            title: "Estudio Video 9:16 y Portadas",
-            description: "Zonas seguras, subtítulos, huella nativa y miniaturas",
-            icon: Smartphone,
-            tab: "mobile-simulator",
-            badge: isTextOnlyProject ? "Omitido en texto" : undefined,
-            badgeTone: "muted",
-          },
-        ],
-      },
-      {
-        id: "distribucion",
-        label: "Distribución y Crecimiento",
-        items: [
-          {
-            id: "pub-planner",
-            title: "Planificador Editorial",
-            description: "Calendario visual, compositor y publicación",
-            icon: CalendarClock,
-            tab: "publishing-hitl",
-            publishingSubTab: "planner",
-          },
-          {
-            id: "pub-direct",
-            title: "Historial y Auditoría",
-            description: "Registro de publicaciones y acciones del sistema",
-            icon: Rocket,
-            tab: "publishing-hitl",
-            publishingSubTab: "hitl-audit",
-          },
-        ],
-      },
-      {
-        id: "marketing",
-        label: "Marketing y Analítica",
-        items: [
-          {
-            id: "ads-studio",
-            title: "Estudio de Ads",
-            description: "LinkedIn B2B, Ads Library, Meta, Google RSA y YouTube Ads",
-            icon: Megaphone,
-            tab: "ads-studio",
           },
           {
             id: "analytics-rmta",
-            title: "Resultados y Retención",
-            description: "Diagnóstico RMT-A y pruebas Watch Time Share",
+            title: "Resultados y Métricas",
+            description: "Rendimiento de publicaciones y temas ganadores",
             icon: BarChart3,
             tab: "analytics-rmta",
           },
         ],
       },
       {
-        id: "sistema",
-        label: "Sistema y Conexiones",
+        id: "configuracion",
+        label: "Configuración",
         items: [
           {
-            id: "automations-n8n",
-            title: "Automatizaciones n8n",
-            description: "Catálogo y gestión de los 6 flujos n8n",
-            icon: Workflow,
-            tab: "automations-n8n",
-          },
-          {
             id: "connections-apis",
-            title: "Conexiones Oficiales y LLM",
-            description: "Tokens de redes sociales y Ollama/IA",
+            title: "Ajustes y Motor IA",
+            description: "Gemini, MiniPC (Qwen4/Qwen3), motores visuales y métricas",
             icon: Plug,
             tab: "connections-apis",
           },
         ],
       },
     ],
-    [projects.length, isTextOnlyProject]
+    []
   );
 
   const normalizedQuery = normalizeSearchText(query.trim());
@@ -282,34 +164,11 @@ export function StudioNavigationDrawer({
   }, [groups, normalizedQuery]);
 
   const handleItemClick = (item: DrawerItem) => {
-    if (item.action === "guide") {
-      setNavDrawerOpen(false);
-      setCreationGuideOpen(true);
-      setQuery("");
-      return;
-    }
-    if (item.tab) {
-      navigateToTool(
-        item.tab,
-        item.publishingSubTab
-          ? { publishingSubTab: item.publishingSubTab }
-          : undefined
-      );
-      setQuery("");
-    }
+    navigateToTool(item.tab);
+    setQuery("");
   };
 
-  const isItemActive = (item: DrawerItem): boolean => {
-    if (item.action === "guide") return isCreationGuideOpen;
-    if (!item.tab) return false;
-    if (item.tab === "publishing-hitl") {
-      return (
-        activeTab === "publishing-hitl" &&
-        publishingSubTab === item.publishingSubTab
-      );
-    }
-    return activeTab === item.tab;
-  };
+  const isItemActive = (item: DrawerItem): boolean => activeTab === item.tab;
 
   return (
     <div

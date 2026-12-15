@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { CalendarPlus, Check, Copy, Download, Instagram, Layers, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Check, Copy, Download, Instagram, Layers, Plus, Sparkles, Trash2 } from "lucide-react";
 import {
   detectSpanishSlop,
   hasAbruptCutoff,
@@ -14,13 +14,11 @@ interface Step4InstagramCarouselProps {
   carousel: CarouselPayload;
   articleUrl?: string;
   generating: boolean;
-  syncing: boolean;
   copiedKey: string | null;
   instructions: string;
   onChangeInstructions: (v: string) => void;
   onChangeCarousel: (next: CarouselPayload) => void;
   onGenerate: () => void;
-  onSyncToPlanner: () => void;
   onCopy: (key: string, text: string, label: string) => void;
 }
 
@@ -101,13 +99,11 @@ export function Step4InstagramCarousel({
   carousel,
   articleUrl = "",
   generating,
-  syncing,
   copiedKey,
   instructions,
   onChangeInstructions,
   onChangeCarousel,
   onGenerate,
-  onSyncToPlanner,
   onCopy,
 }: Step4InstagramCarouselProps) {
   const slides = carousel.slides ?? [];
@@ -446,19 +442,10 @@ export function Step4InstagramCarousel({
                     "Caption del Carrusel"
                   )
                 }
-                className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-bold text-xs transition"
+                className="sm:col-span-2 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition"
               >
-                {copiedKey === "step4-ig-caption" ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                Copiar Caption
-              </button>
-              <button
-                type="button"
-                disabled={syncing}
-                onClick={onSyncToPlanner}
-                className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 font-bold text-xs transition disabled:opacity-50"
-              >
-                <CalendarPlus className="w-4 h-4" />
-                {syncing ? "Guardando..." : "Guardar en Planificador"}
+                {copiedKey === "step4-ig-caption" ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                Copiar Caption + Hashtags Listos para Instagram
               </button>
             </div>
           </div>

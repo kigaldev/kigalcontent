@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Check, Copy, ExternalLink, Mail, Send, Sparkles } from "lucide-react";
+import { Check, Copy, ExternalLink, Mail, Sparkles } from "lucide-react";
 import {
   countWords,
   detectSpanishSlop,
@@ -16,13 +16,11 @@ interface Step5EmailNewsletterProps {
   email: EmailNewsletterPayload;
   articleUrl: string;
   generating: boolean;
-  sending: boolean;
   copiedKey: string | null;
   instructions: string;
   onChangeInstructions: (v: string) => void;
   onChangeEmail: (next: EmailNewsletterPayload) => void;
   onGenerate: () => void;
-  onSendBrevo: (sendNow: boolean) => void;
   onCopy: (key: string, text: string, label: string) => void;
 }
 
@@ -30,13 +28,11 @@ export function Step5EmailNewsletter({
   email,
   articleUrl,
   generating,
-  sending,
   copiedKey,
   instructions,
   onChangeInstructions,
   onChangeEmail,
   onGenerate,
-  onSendBrevo,
   onCopy,
 }: Step5EmailNewsletterProps) {
   const subjects = email.subject_options ?? [];
@@ -73,11 +69,6 @@ export function Step5EmailNewsletter({
               Prepara un correo cercano que despierte curiosidad y mande a tus suscriptores a leer el artículo completo en la web.
             </p>
           </div>
-          {email.send_status && (
-            <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-xs font-bold text-emerald-300">
-              Estado envío: {email.send_status}
-            </span>
-          )}
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2.5">
@@ -259,7 +250,7 @@ export function Step5EmailNewsletter({
               type="button"
               disabled={!selectedSubject}
               onClick={() => onCopy("step5-email-sub", selectedSubject, "Asunto del email")}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white disabled:opacity-50"
             >
               {copiedKey === "step5-email-sub" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               Copiar Asunto
@@ -268,39 +259,19 @@ export function Step5EmailNewsletter({
               type="button"
               disabled={!bodyMarkdown}
               onClick={() => onCopy("step5-email-txt", plainEmail, "Email en texto")}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 disabled:opacity-50"
             >
-              {copiedKey === "step5-email-txt" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedKey === "step5-email-txt" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               Copiar Texto
             </button>
             <button
               type="button"
               disabled={!email.html_preview}
               onClick={() => onCopy("step5-email-html", email.html_preview || "", "HTML del email")}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white disabled:opacity-50"
             >
               {copiedKey === "step5-email-html" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               Copiar HTML
-            </button>
-          </div>
-          <div className="grid sm:grid-cols-2 gap-2">
-            <button
-              type="button"
-              disabled={sending || !bodyMarkdown}
-              onClick={() => onSendBrevo(false)}
-              className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-xs font-bold disabled:opacity-50"
-            >
-              <Mail className="w-4 h-4" />
-              {sending ? "Enviando..." : "Probar / Borrador"}
-            </button>
-            <button
-              type="button"
-              disabled={sending || !bodyMarkdown}
-              onClick={() => onSendBrevo(true)}
-              className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold disabled:opacity-50"
-            >
-              <Send className="w-4 h-4" />
-              Enviar Newsletter Ahora
             </button>
           </div>
         </div>

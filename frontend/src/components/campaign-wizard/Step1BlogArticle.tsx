@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  CheckCircle2,
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Download,
   Eye,
   Globe,
@@ -163,6 +164,7 @@ interface Step1BlogArticleProps {
   projects: ContentProject[];
   activeProject: ContentProject | null;
   creatingManualIdea: boolean;
+  openManualIdeaSignal?: number;
   onSelectProject: (project: ContentProject, autoGenerate?: boolean) => void;
   onCreateManualIdea: (title: string, notes: string, autoGenerate?: boolean) => Promise<boolean>;
   article: BlogArticlePayload;
@@ -170,8 +172,8 @@ interface Step1BlogArticleProps {
   articleUrl: string;
   articleStatus: string;
   generating: boolean;
-  publishing: boolean;
   generatingImage: boolean;
+  copiedKey?: string | null;
   instructions: string;
   onChangeInstructions: (v: string) => void;
   onChangeArticle: (next: BlogArticlePayload) => void;
@@ -180,14 +182,15 @@ interface Step1BlogArticleProps {
   onChangeUrl: (url: string) => void;
   onGenerate: () => void;
   onGenerateCover: () => void;
-  onPublishToWeb: () => void;
   onDownloadMarkdown: () => void;
+  onCopy?: (key: string, text: string, label: string) => void;
 }
 
 export function Step1BlogArticle({
   projects,
   activeProject,
   creatingManualIdea,
+  openManualIdeaSignal = 0,
   onSelectProject,
   onCreateManualIdea,
   article,
@@ -195,8 +198,8 @@ export function Step1BlogArticle({
   articleUrl,
   articleStatus,
   generating,
-  publishing,
   generatingImage,
+  copiedKey,
   instructions,
   onChangeInstructions,
   onChangeArticle,
@@ -205,12 +208,19 @@ export function Step1BlogArticle({
   onChangeUrl,
   onGenerate,
   onGenerateCover,
-  onPublishToWeb,
   onDownloadMarkdown,
+  onCopy,
 }: Step1BlogArticleProps) {
   const [previewMode, setPreviewMode] = useState(false);
   const [showN8nIdeas, setShowN8nIdeas] = useState(false);
   const [showManualForm, setShowManualForm] = useState(false);
+
+  useEffect(() => {
+    if (openManualIdeaSignal > 0) {
+      setShowManualForm(true);
+      setShowN8nIdeas(false);
+    }
+  }, [openManualIdeaSignal]);
   const [ideaFilterMode, setIdeaFilterMode] = useState<"n8n" | "all">("n8n");
   const [ideaSearch, setIdeaSearch] = useState("");
   const [manualTitle, setManualTitle] = useState("");
@@ -1023,15 +1033,34 @@ export function Step1BlogArticle({
             </div>
 
             <div className="pt-2 space-y-2">
-              <button
-                type="button"
-                disabled={publishing || !article.body_markdown}
-                onClick={onPublishToWeb}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition disabled:opacity-50"
-              >
-                <Globe className="w-4 h-4" />
-                {publishing ? "Subiendo a tu web..." : "Subir Artículo a mi Web"}
-              </button>
+              {onCopy && (
+                <button
+                  type="button"
+                  disabled={!article.body_markdown}
+                  onClick={() => {
+                    const esc = (v: string) => (v || "").replace(/\r?\n/g, " ").replace(/"/g, '\\"');
+                    const mdFull = [
+                      "---",
+                      `title: "${esc(article.title || "")}"`,
+                      `seoTitle: "${esc(article.seo_title || "")}"`,
+                      `description: "${esc(article.description || "")}"`,
+                      `answerFirst: "${esc(article.answer_first || "")}"`,
+                      `date: "${esc(article.date || new Date().toISOString().slice(0, 10))}"`,
+                      `keyword: "${esc(article.keyword || "")}"`,
+                      `servicioRelacionado: "${esc(article.servicio_relacionado || "/servicios/automatizacion-operaciones")}"`,
+                      `casoRelacionado: "${esc(article.caso_relacionado || "/casos")}"`,
+                      "---",
+                      "",
+                      article.body_markdown || "",
+                    ].join("\n");
+                    onCopy("step1-article-md", mdFull, "Artículo Markdown completo");
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs transition disabled:opacity-50"
+                >
+                  {copiedKey === "step1-article-md" ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  Copiar Artículo Completo (.md)
+                </button>
+              )}
 
               <button
                 type="button"

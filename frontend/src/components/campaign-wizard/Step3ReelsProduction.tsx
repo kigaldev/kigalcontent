@@ -2,13 +2,11 @@
 
 import React, { useState } from "react";
 import {
-  CalendarPlus,
   Check,
   Copy,
   Eye,
   Film,
   Pencil,
-  Scissors,
   Sparkles,
   Terminal,
   Tv,
@@ -24,7 +22,7 @@ import {
   buildExternalReelEditPrompt,
   type VideoEditEngineOption,
 } from "@/lib/externalAiPrompts";
-import type { MediaQCReport, ReelItemPayload } from "@/types/engine";
+import type { ReelItemPayload } from "@/types/engine";
 import { StepQualityBar } from "./StepQualityBar";
 
 interface Step3ReelsProductionProps {
@@ -35,13 +33,11 @@ interface Step3ReelsProductionProps {
   niche?: string;
   reels: ReelItemPayload[];
   generating: boolean;
-  syncing: boolean;
   copiedKey: string | null;
   instructions: string;
   onChangeInstructions: (v: string) => void;
   onChangeReels: (next: ReelItemPayload[]) => void;
   onGenerate: () => void;
-  onSyncReelToPlanner: (reelIndex: number) => void;
   onOpenTeleprompter: (reel: ReelItemPayload) => void;
   onCopy: (key: string, text: string, label: string) => void;
   onToast: (type: "success" | "error" | "info", msg: string) => void;
@@ -55,13 +51,11 @@ export function Step3ReelsProduction({
   niche = "Automatización e IA aplicada a pymes",
   reels,
   generating,
-  syncing,
   copiedKey,
   instructions,
   onChangeInstructions,
   onChangeReels,
   onGenerate,
-  onSyncReelToPlanner,
   onOpenTeleprompter,
   onCopy,
   onToast,
@@ -69,12 +63,9 @@ export function Step3ReelsProduction({
   const [activeIdx, setActiveIdx] = useState(0);
   const [scriptPreviewMode, setScriptPreviewMode] = useState(false);
   const [copyPlatform, setCopyPlatform] = useState<"instagram" | "tiktok" | "youtube">("instagram");
-  const [uploading, setUploading] = useState(false);
   const [uploadingMaster, setUploadingMaster] = useState(false);
-  const [processing, setProcessing] = useState(false);
   const [videoEngine, setVideoEngine] = useState<VideoEditEngineOption>("ffmpeg_whisper");
   const [sourceTool, setSourceTool] = useState<"claude_code" | "codex">("claude_code");
-  const [lastQc, setLastQc] = useState<MediaQCReport | null>(null);
 
   const safeIdx = Math.min(activeIdx, Math.max(0, reels.length - 1));
   const currentReel = reels[safeIdx];
@@ -119,59 +110,6 @@ export function Step3ReelsProduction({
       ].join("\n\n")
     : "";
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !currentReel) return;
-    setUploading(true);
-    try {
-      const uploaded = await apiClient.uploadRawVideo(projectId, currentReel.reel_id, file);
-      updateCurrentReel({ raw_media_url: uploaded.raw_media_url, qc_status: "UPLOADED" });
-      onToast("success", `Grabación "${uploaded.filename}" subida. Pulsa 'Editar Vídeo Automáticamente'.`);
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : "Error al subir el vídeo");
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleProcessVideo = async () => {
-    if (!currentReel) return;
-    setProcessing(true);
-    try {
-      const report = await apiClient.processMedia({
-        project_id: projectId,
-        raw_media_url: currentReel.raw_media_url || "demo",
-        silence_noise_db: -38,
-        min_silence_duration_sec: 0.4,
-        target_lufs: -14,
-        subtitle_y_percent: 62,
-        target_platform_signature:
-          copyPlatform === "tiktok"
-            ? "TikTok"
-            : copyPlatform === "youtube"
-              ? "YouTube"
-              : "Instagram",
-      });
-      setLastQc(report);
-      updateCurrentReel({
-        master_media_url: report.master_media_url,
-        kigalcontent_master_media_url: report.master_media_url,
-        selected_video_version: "kigalcontent",
-        qc_status: report.qc_passed ? "READY" : "WARNING",
-        measured_lufs: report.measured_lufs,
-        silences_trimmed: report.silences_trimmed,
-      });
-      onToast(
-        "success",
-        `Vídeo editado: ${report.silences_trimmed} silencios eliminados · ${report.measured_lufs} LUFS.`
-      );
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : "Error al procesar el vídeo");
-    } finally {
-      setProcessing(false);
-    }
-  };
-
   const handleUploadExternalMaster = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !currentReel) return;
@@ -193,32 +131,13 @@ export function Step3ReelsProduction({
       });
       onToast(
         "success",
-        `Vídeo editado con ${sourceTool === "codex" ? "Codex" : "Claude Code"} subido y seleccionado como versión activa.`
+        `Vídeo editado con ${sourceTool === "codex" ? "Codex" : "Claude Code"} subido para vista previa.`
       );
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : "Error al subir el vídeo editado");
     } finally {
       setUploadingMaster(false);
     }
-  };
-
-  const handleSelectVideoVersion = (version: "kigalcontent" | "external") => {
-    if (!currentReel) return;
-    const chosenUrl =
-      version === "external"
-        ? currentReel.external_master_media_url
-        : currentReel.kigalcontent_master_media_url || currentReel.master_media_url;
-    if (!chosenUrl) return;
-    updateCurrentReel({
-      selected_video_version: version,
-      master_media_url: chosenUrl,
-    });
-    onToast(
-      "info",
-      version === "external"
-        ? "Seleccionada la versión externa (Claude Code / Codex) para continuar."
-        : "Seleccionada la versión automática de KigalContent."
-    );
   };
 
   return (
@@ -231,10 +150,10 @@ export function Step3ReelsProduction({
             </span>
             <h3 className="text-lg font-bold text-white mt-0.5 flex items-center gap-2">
               <Film className="w-5 h-5 text-violet-400" />
-              Guiones para 2–3 Reels y Editor de Grabación
+              Guiones para 2–3 Reels + Prompt Multiagente para Claude Code / Codex
             </h3>
             <p className="text-xs text-slate-300 mt-1">
-              Genera 3 vídeos cortos distintos sacados del artículo, grábalos con el teleprompter y sube el archivo para editarlo automáticamente.
+              Genera 3 guiones cortos con teleprompter, copia las instrucciones completas para que Claude Code o Codex editen tu vídeo 9:16 y llévate los copys listos.
             </p>
           </div>
         </div>
@@ -470,127 +389,20 @@ export function Step3ReelsProduction({
             )}
           </div>
 
-          {/* Right: Video Upload & Auto Editor + Social Captions (5 cols) */}
+          {/* Right: External AI Video Edit Prompt + Optional Preview + Social Captions (5 cols) */}
           <div className="lg:col-span-5 space-y-4">
-            <div className="rounded-2xl border border-emerald-500/40 bg-slate-900/90 p-5 space-y-3">
-              <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                <Scissors className="w-4 h-4 text-emerald-400" />
-                Edición Automática de tu Grabación
-              </h4>
-              <p className="text-xs text-slate-300">
-                Sube el vídeo grabado con el móvil o cámara. La app quita silencios, nivela la voz (-14 LUFS) y añade subtítulos en 9:16.
-              </p>
-
-              <label className="flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-600 hover:border-emerald-400 bg-[#050811] px-4 py-4 cursor-pointer text-xs font-semibold text-slate-200 transition">
-                <Upload className="w-4 h-4 text-emerald-400" />
-                <span>{uploading ? "Subiendo vídeo..." : "Elegir vídeo grabado (.mp4 / .mov)"}</span>
-                <input
-                  type="file"
-                  accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.mkv"
-                  onChange={(e) => void handleFileUpload(e)}
-                  className="hidden"
-                />
-              </label>
-
-              {currentReel.raw_media_url && (
-                <p className="text-[11px] font-mono text-emerald-300 truncate">
-                  Archivo listo: {currentReel.raw_media_url}
-                </p>
-              )}
-
-              <button
-                type="button"
-                disabled={processing}
-                onClick={() => void handleProcessVideo()}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition disabled:opacity-60"
-              >
-                <Scissors className="w-4 h-4" />
-                {processing ? "Editando con FFmpeg + Whisper..." : "Editar Vídeo Automáticamente"}
-              </button>
-
-              {(lastQc || currentReel.master_media_url || currentReel.external_stream_url) && (
-                <div className="rounded-xl bg-emerald-950/35 border border-emerald-500/40 p-3 text-xs space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-bold text-emerald-300">✓ Vídeo editado en 9:16 listo</p>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
-                      {currentReel.selected_video_version === "external"
-                        ? `Versión: ${currentReel.external_source_tool === "codex" ? "Codex" : "Claude Code"}`
-                        : "Versión: KigalContent IA"}
-                    </span>
-                  </div>
-                  {lastQc && currentReel.selected_video_version !== "external" && (
-                    <p className="text-slate-300">
-                      Silencios recortados: {lastQc.silences_trimmed} · Sonoridad: {lastQc.measured_lufs} LUFS
-                    </p>
-                  )}
-
-                  {(currentReel.kigalcontent_master_media_url || lastQc) &&
-                    currentReel.external_master_media_url && (
-                      <div className="grid grid-cols-2 gap-1.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectVideoVersion("kigalcontent")}
-                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition ${
-                            currentReel.selected_video_version !== "external"
-                              ? "bg-emerald-500 text-slate-950 border-emerald-300"
-                              : "bg-slate-900 text-slate-300 border-slate-700 hover:text-white"
-                          }`}
-                        >
-                          Usar KigalContent
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectVideoVersion("external")}
-                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition ${
-                            currentReel.selected_video_version === "external"
-                              ? "bg-violet-500 text-white border-violet-300"
-                              : "bg-slate-900 text-slate-300 border-slate-700 hover:text-white"
-                          }`}
-                        >
-                          Usar Claude / Codex
-                        </button>
-                      </div>
-                    )}
-
-                  {currentReel.external_stream_url &&
-                    currentReel.selected_video_version === "external" && (
-                      <video
-                        controls
-                        src={`${getApiBaseUrl()}${currentReel.external_stream_url}`}
-                        className="w-full max-h-60 rounded-lg border border-slate-700 bg-black"
-                      />
-                    )}
-
-                  <a
-                    href={
-                      currentReel.external_stream_url &&
-                      currentReel.selected_video_version === "external"
-                        ? `${getApiBaseUrl()}${currentReel.external_stream_url}`
-                        : `${getApiBaseUrl()}/api/v1/media/${projectId}/master-file`
-                    }
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-block text-cyan-300 font-semibold underline"
-                  >
-                    Descargar vídeo elegido (.mp4)
-                  </a>
-                </div>
-              )}
-            </div>
-
-            {/* External AI Video Edit Export & Re-import (Claude Code / Codex) */}
             <div className="rounded-2xl border border-violet-500/45 bg-slate-900/90 p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-sm font-bold text-white flex items-center gap-2">
                   <Terminal className="w-4 h-4 text-violet-400" />
-                  Editar con tu Claude Code / Codex (0 € API)
+                  Editar Vídeo con Claude Code / Codex
                 </h4>
                 <span className="px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-400/35 text-[10px] font-bold text-violet-200">
                   3 Agentes + Skills
                 </span>
               </div>
               <p className="text-xs text-slate-300">
-                Copia el prompt completo (con el equipo de 3 agentes, skills y herramientas) para editar este Reel en Claude Code o Codex, y vuelve a subir aquí el `.mp4` que más te guste.
+                Elige el motor de edición y copia el prompt completo (con agentes, skills y zonas seguras 9:16) para producir el Reel en local con Claude Code o Codex.
               </p>
 
               <div className="flex flex-wrap gap-1.5">
@@ -639,13 +451,13 @@ export function Step3ReelsProduction({
                 ) : (
                   <Copy className="w-4 h-4" />
                 )}
-                Copiar Prompt para Claude Code / Codex
+                Copiar Prompt de Edición para Claude Code / Codex
               </button>
 
               <div className="pt-2 border-t border-slate-800 space-y-2">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-bold text-slate-300">
-                    ¿Ya tienes el vídeo editado? Súbelo aquí:
+                    Vista previa del MP4 terminado (opcional):
                   </span>
                   <div className="inline-flex rounded-md bg-[#050811] border border-slate-700 p-0.5">
                     <button
@@ -673,8 +485,8 @@ export function Step3ReelsProduction({
                   <Upload className="w-4 h-4 text-violet-400" />
                   <span>
                     {uploadingMaster
-                      ? "Subiendo vídeo final..."
-                      : `Subir Vídeo Final (${sourceTool === "codex" ? "Codex" : "Claude Code"})`}
+                      ? "Subiendo vídeo..."
+                      : `Subir MP4 editado (${sourceTool === "codex" ? "Codex" : "Claude Code"})`}
                   </span>
                   <input
                     type="file"
@@ -683,12 +495,20 @@ export function Step3ReelsProduction({
                     className="hidden"
                   />
                 </label>
+
+                {currentReel.external_stream_url && (
+                  <video
+                    controls
+                    src={`${getApiBaseUrl()}${currentReel.external_stream_url}`}
+                    className="w-full max-h-60 rounded-lg border border-slate-700 bg-black"
+                  />
+                )}
               </div>
             </div>
 
             <div className="rounded-2xl border border-slate-700/80 bg-slate-900/85 p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm font-bold text-white">Texto para Publicar este Reel</h4>
+                <h4 className="text-sm font-bold text-white">Texto para Copiar y Pegar</h4>
                 <div className="inline-flex rounded-lg bg-[#050811] border border-slate-700 p-0.5 text-[11px]">
                   {(["instagram", "tiktok", "youtube"] as const).map((plat) => (
                     <button
@@ -750,39 +570,28 @@ export function Step3ReelsProduction({
                 className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3 py-2 text-xs text-slate-100"
               />
 
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onCopy(
-                      `reel-copy-${safeIdx}-${copyPlatform}`,
-                      copyPlatform === "instagram"
-                        ? currentReel.instagram_caption
-                        : copyPlatform === "tiktok"
-                          ? currentReel.tiktok_caption
-                          : `${currentReel.youtube_shorts_title}\n\n${currentReel.youtube_shorts_description}`,
-                      "Texto del Reel"
-                    )
-                  }
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white border border-slate-600"
-                >
-                  {copiedKey === `reel-copy-${safeIdx}-${copyPlatform}` ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  Copiar Texto
-                </button>
-                <button
-                  type="button"
-                  disabled={syncing}
-                  onClick={() => onSyncReelToPlanner(safeIdx)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-bold"
-                >
-                  <CalendarPlus className="w-3.5 h-3.5" />
-                  {syncing ? "Guardando..." : "Enviar al Planificador"}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onCopy(
+                    `reel-copy-${safeIdx}-${copyPlatform}`,
+                    copyPlatform === "instagram"
+                      ? currentReel.instagram_caption
+                      : copyPlatform === "tiktok"
+                        ? currentReel.tiktok_caption
+                        : `${currentReel.youtube_shorts_title}\n\n${currentReel.youtube_shorts_description}`,
+                    "Texto del Reel"
+                  )
+                }
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 transition"
+              >
+                {copiedKey === `reel-copy-${safeIdx}-${copyPlatform}` ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                Copiar Texto para {copyPlatform === "youtube" ? "YouTube Shorts" : copyPlatform}
+              </button>
             </div>
           </div>
         </div>

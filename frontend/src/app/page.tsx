@@ -7,20 +7,12 @@ import {
   Activity,
   AlertCircle,
   ArrowLeft,
-  ArrowRight,
   BarChart3,
   CheckCircle2,
-  Compass,
   Cpu,
-  FileText,
-  KanbanSquare,
   KeyRound,
-  Megaphone,
   Plug,
-  Send,
-  Smartphone,
   Sparkles,
-  Workflow,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -37,11 +29,9 @@ import {
   useEngineStore,
   type ActiveStudioTab,
   type ConnectionsSubTab,
-  type PublishingSubTab,
 } from "@/store/useEngineStore";
 import { StudioTopBar } from "@/components/navigation/StudioTopBar";
 import { StudioNavigationDrawer } from "@/components/navigation/StudioNavigationDrawer";
-import { KanbanPipelineBoard } from "@/components/KanbanPipelineBoard";
 import type { CreatorModalTab } from "@/components/ProfileBubbleMenu";
 
 function TabGlassSkeleton() {
@@ -53,10 +43,6 @@ function TabGlassSkeleton() {
   );
 }
 
-const ScriptStudioView = dynamic(
-  () => import("@/components/ScriptStudioView").then((m) => m.ScriptStudioView),
-  { ssr: false, loading: () => <TabGlassSkeleton /> }
-);
 const CampaignWizardView = dynamic(
   () =>
     import("@/components/campaign-wizard/CampaignWizardView").then(
@@ -64,24 +50,8 @@ const CampaignWizardView = dynamic(
     ),
   { ssr: false, loading: () => <TabGlassSkeleton /> }
 );
-const MobileSafeZoneSimulator = dynamic(
-  () => import("@/components/MobileSafeZoneSimulator").then((m) => m.MobileSafeZoneSimulator),
-  { ssr: false, loading: () => <TabGlassSkeleton /> }
-);
-const PublishingAndHitlView = dynamic(
-  () => import("@/components/PublishingAndHitlView").then((m) => m.PublishingAndHitlView),
-  { ssr: false, loading: () => <TabGlassSkeleton /> }
-);
-const AdsCampaignStudioView = dynamic(
-  () => import("@/components/AdsCampaignStudioView").then((m) => m.AdsCampaignStudioView),
-  { ssr: false, loading: () => <TabGlassSkeleton /> }
-);
 const ClosedLoopAnalyticsView = dynamic(
   () => import("@/components/ClosedLoopAnalyticsView").then((m) => m.ClosedLoopAnalyticsView),
-  { ssr: false, loading: () => <TabGlassSkeleton /> }
-);
-const N8nWorkflowsHub = dynamic(
-  () => import("@/components/N8nWorkflowsHub").then((m) => m.N8nWorkflowsHub),
   { ssr: false, loading: () => <TabGlassSkeleton /> }
 );
 const InspirationBankView = dynamic(
@@ -94,13 +64,6 @@ const SocialCredentialsSettings = dynamic(
       (m) => m.SocialCredentialsSettings
     ),
   { ssr: false, loading: () => <TabGlassSkeleton /> }
-);
-const ContentCreationGuideModal = dynamic(
-  () =>
-    import("@/components/guide/ContentCreationGuideModal").then(
-      (m) => m.ContentCreationGuideModal
-    ),
-  { ssr: false }
 );
 const CreatorProfileModal = dynamic(
   () => import("@/components/CreatorProfileModal").then((m) => m.CreatorProfileModal),
@@ -118,55 +81,25 @@ interface ToolMeta {
 }
 
 const TOOL_META: Record<ActiveStudioTab, ToolMeta> = {
-  pipeline: {
-    title: "Tablero de Contenido",
-    description: "Organiza tus ideas por fase de producción y prioriza con IA.",
-    icon: KanbanSquare,
-  },
   "campaign-wizard": {
     title: "Fábrica de Contenido (8 Pasos)",
     description:
-      "Crea el artículo SEO/GEO/AEO de tu web y transfórmalo paso a paso en LinkedIn, Reels, Carrusel, Email, Stories, Google y Twitter/X.",
+      "Crea el artículo SEO/GEO/AEO de tu web, previsualiza cada canal y copia los textos o prompts listos para Claude Code / Codex.",
     icon: Sparkles,
-  },
-  "script-studio": {
-    title: "Taller de Guiones y Copy",
-    description: "Edita el guión maestro, ganchos, teleprompter y textos por red.",
-    icon: FileText,
-  },
-  "mobile-simulator": {
-    title: "Estudio Video 9:16 y Portadas",
-    description: "Revisa zonas seguras, audio, huella nativa y crea tu miniatura.",
-    icon: Smartphone,
-  },
-  "publishing-hitl": {
-    title: "Distribución y Crecimiento",
-    description: "Planificador visual, KigalChat Auto-DM y publicación directa.",
-    icon: Send,
-  },
-  "ads-studio": {
-    title: "Estudio de Ads",
-    description: "LinkedIn B2B, Radar Ads Library, Meta, Google RSA y YouTube Ads.",
-    icon: Megaphone,
-  },
-  "analytics-rmta": {
-    title: "Resultados y Retención",
-    description: "Diagnóstico RMT-A, retención y pruebas Watch Time Share.",
-    icon: BarChart3,
   },
   "inspiration-bank": {
     title: "Banco de Inspiración",
-    description: "Sube Reels, capturas o enlaces de referencia para replicar su estilo y edición con IA.",
+    description: "Guarda Reels, capturas o enlaces de referencia para inyectar su estilo en tus prompts.",
     icon: Sparkles,
   },
-  "automations-n8n": {
-    title: "Automatizaciones n8n",
-    description: "Catálogo de los 5 flujos n8n listos para importar y activar.",
-    icon: Workflow,
+  "analytics-rmta": {
+    title: "Resultados y Métricas",
+    description: "Seguimiento de publicaciones, clics, retención y temas ganadores.",
+    icon: BarChart3,
   },
   "connections-apis": {
-    title: "Conexiones Oficiales y LLM",
-    description: "Modelos IA del MiniPC, tokens OAuth de redes y APIs visuales.",
+    title: "Ajustes y Motor IA",
+    description: "Modelos IA (Gemini + MiniPC Qwen4/Qwen3), motores visuales y lectura de métricas.",
     icon: Plug,
   },
 };
@@ -188,15 +121,6 @@ const CONNECTIONS_SECTIONS: Array<{
       "border border-emerald-500/25 bg-emerald-950/25 text-emerald-300/80 hover:border-emerald-400/50 hover:text-white",
   },
   {
-    id: "social-apis",
-    label: "Redes Sociales",
-    icon: KeyRound,
-    activeClass:
-      "border-2 border-sky-400 bg-sky-500/20 text-sky-100 shadow-[0_0_20px_rgba(56,189,248,0.28)]",
-    idleClass:
-      "border border-sky-500/25 bg-sky-950/25 text-sky-300/80 hover:border-sky-400/50 hover:text-white",
-  },
-  {
     id: "visual-ai",
     label: "Motores Visuales",
     icon: Sparkles,
@@ -206,53 +130,15 @@ const CONNECTIONS_SECTIONS: Array<{
       "border border-fuchsia-500/25 bg-fuchsia-950/25 text-fuchsia-300/80 hover:border-fuchsia-400/50 hover:text-white",
   },
   {
-    id: "web-email-gmb",
-    label: "Web, Email y Google",
-    icon: Plug,
+    id: "social-apis",
+    label: "Lectura de Métricas (Opcional)",
+    icon: KeyRound,
     activeClass:
-      "border-2 border-amber-400 bg-amber-500/20 text-amber-100 shadow-[0_0_20px_rgba(245,158,11,0.28)]",
+      "border-2 border-sky-400 bg-sky-500/20 text-sky-100 shadow-[0_0_20px_rgba(56,189,248,0.28)]",
     idleClass:
-      "border border-amber-500/25 bg-amber-950/25 text-amber-300/80 hover:border-amber-400/50 hover:text-white",
+      "border border-sky-500/25 bg-sky-950/25 text-sky-300/80 hover:border-sky-400/50 hover:text-white",
   },
 ];
-
-interface NextStepShortcut {
-  tab: ActiveStudioTab;
-  publishingSubTab?: PublishingSubTab;
-  label: string;
-}
-
-function getNextStepShortcut(
-  activeTab: ActiveStudioTab,
-  isTextOnlyProject: boolean
-): NextStepShortcut | null {
-  switch (activeTab) {
-    case "script-studio":
-      return isTextOnlyProject
-        ? {
-            tab: "publishing-hitl",
-            publishingSubTab: "planner",
-            label: "Siguiente: Planificador",
-          }
-        : { tab: "mobile-simulator", label: "Siguiente: Estudio 9:16" };
-    case "mobile-simulator":
-      return {
-        tab: "publishing-hitl",
-        publishingSubTab: "planner",
-        label: "Siguiente: Planificador",
-      };
-    case "publishing-hitl":
-      return { tab: "analytics-rmta", label: "Siguiente: Resultados" };
-    case "ads-studio":
-      return {
-        tab: "publishing-hitl",
-        publishingSubTab: "planner",
-        label: "Ir a Planificador",
-      };
-    default:
-      return null;
-  }
-}
 
 export default function KigalContentStudioPage() {
   const {
@@ -261,9 +147,6 @@ export default function KigalContentStudioPage() {
     setActiveTab,
     setConnectionsSubTab,
     setNavDrawerOpen,
-    isCreationGuideOpen,
-    setCreationGuideOpen,
-    navigateToTool,
     backendOnline,
     setBackendOnline,
     projects,
@@ -286,9 +169,6 @@ export default function KigalContentStudioPage() {
       setActiveTab: s.setActiveTab,
       setConnectionsSubTab: s.setConnectionsSubTab,
       setNavDrawerOpen: s.setNavDrawerOpen,
-      isCreationGuideOpen: s.isCreationGuideOpen,
-      setCreationGuideOpen: s.setCreationGuideOpen,
-      navigateToTool: s.navigateToTool,
       backendOnline: s.backendOnline,
       setBackendOnline: s.setBackendOnline,
       projects: s.projects,
@@ -310,21 +190,16 @@ export default function KigalContentStudioPage() {
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [profileModalTab, setProfileModalTab] = useState<CreatorModalTab>("general");
   const [isBackendModalOpen, setIsBackendModalOpen] = useState(false);
-  const [createIdeaSignal, setCreateIdeaSignal] = useState(0);
+  const [openManualIdeaSignal, setOpenManualIdeaSignal] = useState(0);
 
   const isBootstrappingRef = useRef(false);
   const lastFetchedProjectIdRef = useRef<string | null>(null);
-  const loadedAuxTabsRef = useRef<{ audit: boolean; analytics: boolean }>({
-    audit: false,
-    analytics: false,
-  });
+  const loadedAnalyticsRef = useRef(false);
 
   const activeProject =
     projects.find((p) => p.id === selectedProjectId) ?? selectedDetail?.project ?? null;
-  const isTextOnlyProject = activeProject?.content_format === "TEXT_ONLY";
-  const currentToolMeta = TOOL_META[activeTab] ?? TOOL_META.pipeline;
+  const currentToolMeta = TOOL_META[activeTab] ?? TOOL_META["campaign-wizard"];
   const CurrentToolIcon = currentToolMeta.icon;
-  const nextShortcut = getNextStepShortcut(activeTab, isTextOnlyProject);
 
   const handleOpenProfile = useCallback((tab: CreatorModalTab = "general") => {
     setProfileModalTab(tab);
@@ -333,13 +208,12 @@ export default function KigalContentStudioPage() {
 
   const handleCreateNewIdea = useCallback(() => {
     setNavDrawerOpen(false);
-    setCreationGuideOpen(false);
-    setActiveTab("pipeline");
-    setCreateIdeaSignal((n) => n + 1);
+    setActiveTab("campaign-wizard");
+    setOpenManualIdeaSignal((n) => n + 1);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
-  }, [setActiveTab, setCreationGuideOpen, setNavDrawerOpen]);
+  }, [setActiveTab, setNavDrawerOpen]);
 
   const loadWorkspaceData = useCallback(
     async (explicitProjectId?: string) => {
@@ -358,14 +232,9 @@ export default function KigalContentStudioPage() {
         setProjects(fetchedProjects);
         setCreatorProfile(fetchedProfile);
 
-        // Refresh aux datasets only if already visited or currently active
         const currentTab = useEngineStore.getState().activeTab;
-        if (currentTab === "publishing-hitl" || loadedAuxTabsRef.current.audit) {
-          loadedAuxTabsRef.current.audit = true;
-          apiClient.listAuditLogs().then(setAuditLogs).catch(() => {});
-        }
-        if (currentTab === "analytics-rmta" || loadedAuxTabsRef.current.analytics) {
-          loadedAuxTabsRef.current.analytics = true;
+        if (currentTab === "analytics-rmta" || loadedAnalyticsRef.current) {
+          loadedAnalyticsRef.current = true;
           apiClient.getAnalyticsOverview().then(setAnalytics).catch(() => {});
         }
 
@@ -430,19 +299,14 @@ export default function KigalContentStudioPage() {
     void loadWorkspaceData();
   }, [loadWorkspaceData]);
 
-  // Lazy-fetch audit logs & analytics only when those tabs are opened
   useEffect(() => {
     if (!backendOnline) return;
-    if (activeTab === "publishing-hitl" && !loadedAuxTabsRef.current.audit) {
-      loadedAuxTabsRef.current.audit = true;
-      apiClient.listAuditLogs().then(setAuditLogs).catch(() => {});
-    } else if (activeTab === "analytics-rmta" && !loadedAuxTabsRef.current.analytics) {
-      loadedAuxTabsRef.current.analytics = true;
+    if (activeTab === "analytics-rmta" && !loadedAnalyticsRef.current) {
+      loadedAnalyticsRef.current = true;
       apiClient.getAnalyticsOverview().then(setAnalytics).catch(() => {});
     }
-  }, [activeTab, backendOnline, setAnalytics, setAuditLogs]);
+  }, [activeTab, backendOnline, setAnalytics]);
 
-  // Sync selected project detail without duplicate boot request or projects-mutation loops
   useEffect(() => {
     if (!selectedProjectId) return;
     if (lastFetchedProjectIdRef.current === selectedProjectId) return;
@@ -476,7 +340,6 @@ export default function KigalContentStudioPage() {
     };
   }, [selectedProjectId, backendOnline, setSelectedDetail]);
 
-  // WebSocket telemetry feed (skip when running through same-origin HTTP proxy without direct WS URL)
   useEffect(() => {
     if (!backendOnline || typeof window === "undefined") return;
     const base = apiClient.apiBase;
@@ -509,7 +372,7 @@ export default function KigalContentStudioPage() {
             summary = `Idea ${String(parsed.payload.asset_code)} eliminada`;
           } else if (parsed.payload?.to_state) {
             const dest = String(parsed.payload.to_state);
-            summary = `Proyecto movido a ${HUMAN_STATE_LABELS[dest as keyof typeof HUMAN_STATE_LABELS] ?? dest}`;
+            summary = `Proyecto actualizado a ${HUMAN_STATE_LABELS[dest as keyof typeof HUMAN_STATE_LABELS] ?? dest}`;
           } else if (parsed.payload?.working_title) {
             summary = `Actualizado: ${String(parsed.payload.working_title)}`;
           } else if (rawMessage) {
@@ -528,7 +391,7 @@ export default function KigalContentStudioPage() {
         }
       };
     } catch {
-      // ignore ws handshake errors in local/fallback mode
+      // ignore ws handshake errors
     }
 
     return () => {
@@ -536,7 +399,6 @@ export default function KigalContentStudioPage() {
     };
   }, [backendOnline, pushLiveEvent]);
 
-  // Auto-dismiss toast
   useEffect(() => {
     if (!toastMessage) return;
     const timer = setTimeout(() => {
@@ -547,7 +409,6 @@ export default function KigalContentStudioPage() {
 
   return (
     <div className="min-h-screen flex flex-col text-slate-100">
-      {/* Single-Row Glassy TopBar */}
       <StudioTopBar
         onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
         onOpenProfile={handleOpenProfile}
@@ -555,23 +416,12 @@ export default function KigalContentStudioPage() {
         onCreateNewIdea={handleCreateNewIdea}
       />
 
-      {/* Left Slide-Over Hamburger Navigation Drawer */}
       <StudioNavigationDrawer
         onOpenProfile={handleOpenProfile}
         onCreateNewIdea={handleCreateNewIdea}
       />
 
-      {/* Interactive Step-by-Step Guide Modal */}
-      {isCreationGuideOpen && (
-        <ContentCreationGuideModal
-          onOpenProfile={handleOpenProfile}
-          onCreateNewIdea={handleCreateNewIdea}
-        />
-      )}
-
-      {/* Main Workspace Area */}
       <main className="mx-auto w-full max-w-[1640px] flex-1 px-4 py-5 sm:px-6 space-y-5">
-        {/* Subtle Live Activity Strip (only when real events arrive) */}
         {liveEvents.length > 0 && (
           <div className="glass-pill flex items-center gap-2.5 overflow-x-auto rounded-xl px-3.5 py-2 text-xs text-slate-300">
             <span className="inline-flex items-center gap-1.5 font-semibold text-sky-300 shrink-0">
@@ -589,17 +439,17 @@ export default function KigalContentStudioPage() {
           </div>
         )}
 
-        {/* Slim Contextual Tool Bar inside sub-tools */}
-        {activeTab !== "pipeline" && (
+        {/* Slim Contextual Tool Bar inside secondary tools */}
+        {activeTab !== "campaign-wizard" && (
           <div className="glass-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="flex flex-wrap items-center gap-3 min-w-0">
               <button
                 type="button"
-                onClick={() => setActiveTab("pipeline")}
+                onClick={() => setActiveTab("campaign-wizard")}
                 className="glass-pill inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-sky-400/40 hover:text-white transition"
               >
                 <ArrowLeft className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-                <span>Volver al Tablero</span>
+                <span>Volver a 8 Pasos</span>
               </button>
 
               <div className="flex items-center gap-2.5 min-w-0">
@@ -611,16 +461,14 @@ export default function KigalContentStudioPage() {
                     <h2 className="text-sm font-bold text-white truncate">
                       {currentToolMeta.title}
                     </h2>
-                    {activeProject &&
-                      activeTab !== "automations-n8n" &&
-                      activeTab !== "connections-apis" && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[11px] text-slate-200 max-w-[260px] truncate">
-                          <span className="font-mono font-bold text-sky-300">
-                            {activeProject.asset_code}
-                          </span>
-                          <span className="truncate">{activeProject.working_title}</span>
+                    {activeProject && activeTab !== "connections-apis" && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-0.5 text-[11px] text-slate-200 max-w-[260px] truncate">
+                        <span className="font-mono font-bold text-sky-300">
+                          {activeProject.asset_code}
                         </span>
-                      )}
+                        <span className="truncate">{activeProject.working_title}</span>
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] text-slate-400 truncate">
                     {currentToolMeta.description}
@@ -632,7 +480,7 @@ export default function KigalContentStudioPage() {
             {activeTab === "connections-apis" && (
               <div
                 role="group"
-                aria-label="Secciones de Conexiones Oficiales y LLM"
+                aria-label="Secciones de Ajustes y Motor IA"
                 className="flex flex-wrap items-center gap-2"
               >
                 {CONNECTIONS_SECTIONS.map((sec) => {
@@ -655,65 +503,19 @@ export default function KigalContentStudioPage() {
                 })}
               </div>
             )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setCreationGuideOpen(true)}
-                className="glass-pill inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-sky-200 hover:border-sky-400/40 hover:text-white transition"
-              >
-                <Compass className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-                <span>Guía paso a paso</span>
-              </button>
-
-              {nextShortcut && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigateToTool(nextShortcut.tab, {
-                      publishingSubTab: nextShortcut.publishingSubTab,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition shadow-sm"
-                >
-                  <span>{nextShortcut.label}</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              )}
-            </div>
           </div>
         )}
 
-        {/* Active Tool View */}
         <section aria-label={currentToolMeta.title} className="space-y-6">
-          {activeTab === "pipeline" && (
-            <KanbanPipelineBoard
-              onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
-              openCreateFormSignal={createIdeaSignal}
-            />
-          )}
           {activeTab === "campaign-wizard" && (
             <CampaignWizardView
               onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
+              onOpenProfile={handleOpenProfile}
+              openManualIdeaSignal={openManualIdeaSignal}
             />
           )}
-          {activeTab === "script-studio" && (
-            <ScriptStudioView
-              onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
-            />
-          )}
-          {activeTab === "mobile-simulator" && (
-            <MobileSafeZoneSimulator
-              onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
-            />
-          )}
-          {activeTab === "publishing-hitl" && (
-            <PublishingAndHitlView
-              onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
-            />
-          )}
-          {activeTab === "ads-studio" && (
-            <AdsCampaignStudioView
+          {activeTab === "inspiration-bank" && (
+            <InspirationBankView
               onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
             />
           )}
@@ -722,17 +524,10 @@ export default function KigalContentStudioPage() {
               onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
             />
           )}
-          {activeTab === "inspiration-bank" && (
-            <InspirationBankView
-              onRefresh={() => loadWorkspaceData(selectedProjectId ?? undefined)}
-            />
-          )}
-          {activeTab === "automations-n8n" && <N8nWorkflowsHub />}
           {activeTab === "connections-apis" && <SocialCredentialsSettings />}
         </section>
       </main>
 
-      {/* Creator Context Engine Profile Modal (Paso 0) */}
       {isProfileModalOpen && (
         <CreatorProfileModal
           isOpen={isProfileModalOpen}
@@ -741,7 +536,6 @@ export default function KigalContentStudioPage() {
         />
       )}
 
-      {/* Backend Connection Diagnostics & Custom URL Modal */}
       {isBackendModalOpen && (
         <BackendStatusModal
           isOpen={isBackendModalOpen}
@@ -754,7 +548,6 @@ export default function KigalContentStudioPage() {
         />
       )}
 
-      {/* Toast Notification Banner */}
       {toastMessage && (
         <div
           role="status"

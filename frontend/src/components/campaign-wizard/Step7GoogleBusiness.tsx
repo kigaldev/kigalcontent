@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Check, Copy, ExternalLink, MapPin, Send, Sparkles } from "lucide-react";
+import { Check, Copy, ExternalLink, MapPin, Sparkles } from "lucide-react";
 import {
   countWords,
   detectSpanishSlop,
@@ -16,13 +16,11 @@ interface Step7GoogleBusinessProps {
   gmb: GmbPostPayload;
   articleUrl: string;
   generating: boolean;
-  publishing: boolean;
   copiedKey: string | null;
   instructions: string;
   onChangeInstructions: (v: string) => void;
   onChangeGmb: (next: GmbPostPayload) => void;
   onGenerate: () => void;
-  onPublishGmb: () => void;
   onCopy: (key: string, text: string, label: string) => void;
 }
 
@@ -30,13 +28,11 @@ export function Step7GoogleBusiness({
   gmb,
   articleUrl,
   generating,
-  publishing,
   copiedKey,
   instructions,
   onChangeInstructions,
   onChangeGmb,
   onGenerate,
-  onPublishGmb,
   onCopy,
 }: Step7GoogleBusinessProps) {
   const summaryText = formatPlainSocialText(gmb.summary_text ?? "");
@@ -66,11 +62,6 @@ export function Step7GoogleBusiness({
               Versión resumida de menos de 1.500 caracteres/palabras lista para las Novedades de tu ficha de Google Business Profile.
             </p>
           </div>
-          {gmb.published && (
-            <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-xs font-bold text-emerald-300">
-              ✓ Publicado en Google
-            </span>
-          )}
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2.5">
@@ -208,30 +199,15 @@ export function Step7GoogleBusiness({
               {copiedKey === "step7-gmb" ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
               Copiar Novedad Lista para Pegar
             </button>
-            <div className="grid grid-cols-2 gap-2">
-              <a
-                href="https://business.google.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs transition"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                Abrir Google Maps
-              </a>
-              <button
-                type="button"
-                disabled={publishing || !summaryText || !withinLimits}
-                onClick={onPublishGmb}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-bold text-xs transition disabled:opacity-50"
-                title="Publica automáticamente si conectaste un Webhook de Make.com en Conexiones"
-              >
-                <Send className="w-3.5 h-3.5" />
-                {publishing ? "Enviando..." : "Enviar (Make)"}
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-400">
-              💡 Puedes publicar gratis en automático usando un Webhook de <strong>Make.com</strong> o copiar el texto y pegarlo en 10 segundos en tu ficha.
-            </p>
+            <a
+              href="https://business.google.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Abrir Google Business Profile para Pegar
+            </a>
           </div>
         </div>
       </div>

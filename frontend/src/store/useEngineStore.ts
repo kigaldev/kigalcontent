@@ -10,34 +10,17 @@ import type {
 } from "@/types/engine";
 
 export type ActiveStudioTab =
-  | "pipeline"
   | "campaign-wizard"
-  | "script-studio"
-  | "mobile-simulator"
-  | "publishing-hitl"
-  | "ads-studio"
-  | "analytics-rmta"
   | "inspiration-bank"
-  | "automations-n8n"
+  | "analytics-rmta"
   | "connections-apis";
 
-export type PublishingSubTab =
-  | "planner"
-  | "kigalchat-dm"
-  | "hitl-audit";
-
-export type ConnectionsSubTab =
-  | "llm-minipc"
-  | "social-apis"
-  | "visual-ai"
-  | "web-email-gmb";
+export type ConnectionsSubTab = "llm-minipc" | "visual-ai" | "social-apis";
 
 interface EngineState {
   activeTab: ActiveStudioTab;
-  publishingSubTab: PublishingSubTab;
   connectionsSubTab: ConnectionsSubTab;
   isNavDrawerOpen: boolean;
-  isCreationGuideOpen: boolean;
   backendOnline: boolean;
   projects: ContentProject[];
   selectedProjectId: string | null;
@@ -49,14 +32,11 @@ interface EngineState {
   toastMessage: { type: "success" | "error" | "info"; text: string } | null;
 
   setActiveTab: (tab: ActiveStudioTab) => void;
-  setPublishingSubTab: (tab: PublishingSubTab) => void;
   setConnectionsSubTab: (tab: ConnectionsSubTab) => void;
   setNavDrawerOpen: (open: boolean) => void;
-  setCreationGuideOpen: (open: boolean) => void;
   navigateToTool: (
     tab: ActiveStudioTab,
     options?: {
-      publishingSubTab?: PublishingSubTab;
       connectionsSubTab?: ConnectionsSubTab;
     }
   ) => void;
@@ -74,10 +54,8 @@ interface EngineState {
 
 export const useEngineStore = create<EngineState>((set) => ({
   activeTab: "campaign-wizard",
-  publishingSubTab: "planner",
   connectionsSubTab: "llm-minipc",
   isNavDrawerOpen: false,
-  isCreationGuideOpen: false,
   backendOnline: false,
   projects: [],
   selectedProjectId: null,
@@ -89,14 +67,11 @@ export const useEngineStore = create<EngineState>((set) => ({
   toastMessage: null,
 
   setActiveTab: (activeTab) => set({ activeTab }),
-  setPublishingSubTab: (publishingSubTab) => set({ publishingSubTab }),
   setConnectionsSubTab: (connectionsSubTab) => set({ connectionsSubTab }),
   setNavDrawerOpen: (isNavDrawerOpen) => set({ isNavDrawerOpen }),
-  setCreationGuideOpen: (isCreationGuideOpen) => set({ isCreationGuideOpen }),
   navigateToTool: (tab, options) =>
     set((state) => ({
       activeTab: tab,
-      publishingSubTab: options?.publishingSubTab ?? state.publishingSubTab,
       connectionsSubTab: options?.connectionsSubTab ?? state.connectionsSubTab,
       isNavDrawerOpen: false,
     })),

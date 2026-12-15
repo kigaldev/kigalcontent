@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   ChevronRight,
-  Compass,
   Cpu,
   Layers,
   Menu,
@@ -14,7 +13,6 @@ import {
 import {
   useEngineStore,
   type ActiveStudioTab,
-  type PublishingSubTab,
 } from "@/store/useEngineStore";
 import {
   ProfileBubbleMenu,
@@ -30,22 +28,10 @@ interface StudioTopBarProps {
 }
 
 const TOOL_LABELS: Record<ActiveStudioTab, string> = {
-  pipeline: "Tablero Kanban",
   "campaign-wizard": "Fábrica de Contenido (8 Pasos)",
-  "script-studio": "Taller de Guiones y Copy",
-  "mobile-simulator": "Estudio Video 9:16",
-  "publishing-hitl": "Distribución y Publicación",
-  "ads-studio": "Estudio de Ads",
-  "analytics-rmta": "Resultados y Retención",
   "inspiration-bank": "Banco de Inspiración",
-  "automations-n8n": "Automatizaciones n8n",
-  "connections-apis": "Conexiones Oficiales y LLM",
-};
-
-const PUBLISHING_SUBTAB_LABELS: Record<PublishingSubTab, string> = {
-  planner: "Planificador Editorial",
-  "kigalchat-dm": "KigalChat Auto-DM",
-  "hitl-audit": "Historial y Auditoría",
+  "analytics-rmta": "Resultados y Métricas",
+  "connections-apis": "Ajustes y Motor IA",
 };
 
 export function StudioTopBar({
@@ -56,10 +42,8 @@ export function StudioTopBar({
 }: StudioTopBarProps) {
   const {
     activeTab,
-    publishingSubTab,
     isNavDrawerOpen,
     setNavDrawerOpen,
-    setCreationGuideOpen,
     navigateToTool,
     backendOnline,
     projects,
@@ -69,10 +53,8 @@ export function StudioTopBar({
   } = useEngineStore(
     useShallow((s) => ({
       activeTab: s.activeTab,
-      publishingSubTab: s.publishingSubTab,
       isNavDrawerOpen: s.isNavDrawerOpen,
       setNavDrawerOpen: s.setNavDrawerOpen,
-      setCreationGuideOpen: s.setCreationGuideOpen,
       navigateToTool: s.navigateToTool,
       backendOnline: s.backendOnline,
       projects: s.projects,
@@ -85,10 +67,7 @@ export function StudioTopBar({
   const [isProfileBubbleOpen, setIsProfileBubbleOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const currentToolLabel =
-    activeTab === "publishing-hitl"
-      ? PUBLISHING_SUBTAB_LABELS[publishingSubTab] ?? TOOL_LABELS[activeTab]
-      : TOOL_LABELS[activeTab] ?? "Estudio";
+  const currentToolLabel = TOOL_LABELS[activeTab] ?? "Estudio";
 
   const handleRefreshClick = async () => {
     if (isRefreshing) return;
@@ -192,17 +171,6 @@ export function StudioTopBar({
               <span>Nueva Idea</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => setCreationGuideOpen(true)}
-            title="Abrir guía paso a paso"
-            aria-label="Abrir guía paso a paso"
-            className="glass-pill inline-flex h-8 items-center gap-1.5 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-2.5 text-xs font-medium text-cyan-200 transition hover:border-cyan-400/60 hover:bg-cyan-500/20 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-          >
-            <Compass className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
-            <span className="hidden sm:inline">Guía</span>
-          </button>
 
           <button
             type="button"

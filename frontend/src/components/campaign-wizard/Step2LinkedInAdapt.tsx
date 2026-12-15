@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Briefcase, CalendarPlus, Check, Copy, ExternalLink, Globe, Link2, MessageSquare, Sparkles, ThumbsUp } from "lucide-react";
+import { Briefcase, Check, Copy, ExternalLink, Globe, Link2, MessageSquare, Sparkles, ThumbsUp } from "lucide-react";
 import {
   countWords,
   detectSpanishSlop,
@@ -16,13 +16,11 @@ interface Step2LinkedInAdaptProps {
   linkedin: LinkedInAdaptPayload;
   articleUrl: string;
   generating: boolean;
-  syncing: boolean;
   copiedKey: string | null;
   instructions: string;
   onChangeInstructions: (v: string) => void;
   onChangeLinkedin: (next: LinkedInAdaptPayload) => void;
   onGenerate: () => void;
-  onSyncToPlanner: () => void;
   onCopy: (key: string, text: string, label: string) => void;
 }
 
@@ -30,13 +28,11 @@ export function Step2LinkedInAdapt({
   linkedin,
   articleUrl,
   generating,
-  syncing,
   copiedKey,
   instructions,
   onChangeInstructions,
   onChangeLinkedin,
   onGenerate,
-  onSyncToPlanner,
   onCopy,
 }: Step2LinkedInAdaptProps) {
   const hook = linkedin.hook ?? "";
@@ -316,26 +312,15 @@ export function Step2LinkedInAdapt({
               {copiedKey === "step2-li" ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
               Copiar Post Listo para Pegar en LinkedIn
             </button>
-            <div className="grid grid-cols-2 gap-2">
-              <a
-                href="https://www.linkedin.com/feed/?shareActive=true"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs transition"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                Abrir LinkedIn
-              </a>
-              <button
-                type="button"
-                disabled={syncing || !postBody}
-                onClick={onSyncToPlanner}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-bold text-xs transition disabled:opacity-50"
-              >
-                <CalendarPlus className="w-3.5 h-3.5" />
-                {syncing ? "Guardando..." : "Planificador"}
-              </button>
-            </div>
+            <a
+              href="https://www.linkedin.com/feed/?shareActive=true"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Abrir LinkedIn para Pegar
+            </a>
           </div>
         </div>
       </div>

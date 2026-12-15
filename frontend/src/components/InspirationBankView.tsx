@@ -259,10 +259,10 @@ export function InspirationBankView({ onRefresh }: InspirationBankViewProps) {
       const proj = await apiClient.createProjectFromInspiration(item.id);
       await onRefresh();
       setSelectedProjectId(proj.id);
-      setActiveTab("pipeline");
+      setActiveTab("campaign-wizard");
       showToast(
         "success",
-        `🚀 Idea «${proj.asset_code}» creada en tu Kanban lista para guionizar.`
+        `🚀 Idea «${proj.asset_code}» creada en la Fábrica de 8 Pasos lista para generar.`
       );
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Error creando idea");
@@ -591,7 +591,7 @@ export function InspirationBankView({ onRefresh }: InspirationBankViewProps) {
                       ) : (
                         <Rocket className="h-3 w-3" />
                       )}
-                      <span>Replicar en Kanban</span>
+                      <span>Replicar en 8 Pasos</span>
                     </button>
                     <button
                       type="button"

@@ -16,6 +16,7 @@ import {
 import { apiClient } from "@/lib/api";
 import { buildExternalStepPrompt } from "@/lib/externalAiPrompts";
 import { useEngineStore } from "@/store/useEngineStore";
+import type { CreatorModalTab } from "@/components/ProfileBubbleMenu";
 import { TeleprompterModal } from "@/components/TeleprompterModal";
 import type { BlogArticlePayload, BlogTargetSite, CampaignKit, CampaignStepId, ContentProject, ReelItemPayload, TwoColumnScriptBlock } from "@/types/engine";
 import { Step1BlogArticle } from "./Step1BlogArticle";
@@ -29,6 +30,8 @@ import { Step8TwitterX } from "./Step8TwitterX";
 
 interface CampaignWizardViewProps {
   onRefresh: () => Promise<void>;
+  onOpenProfile?: (tab?: CreatorModalTab) => void;
+  openManualIdeaSignal?: number;
 }
 
 const WIZARD_STEPS: Array<{ id: CampaignStepId; num: number; shortTitle: string }> = [
@@ -42,7 +45,11 @@ const WIZARD_STEPS: Array<{ id: CampaignStepId; num: number; shortTitle: string 
   { id: "twitter", num: 8, shortTitle: "X / Twitter" },
 ];
 
-export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
+export function CampaignWizardView({
+  onRefresh,
+  onOpenProfile,
+  openManualIdeaSignal = 0,
+}: CampaignWizardViewProps) {
   const {
     projects,
     selectedDetail,
@@ -78,11 +85,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
   const [generatingStep, setGeneratingStep] = useState<CampaignStepId | null>(null);
   const [runningAll, setRunningAll] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [publishingBlog, setPublishingBlog] = useState(false);
   const [generatingCover, setGeneratingCover] = useState(false);
-  const [sendingEmail, setSendingEmail] = useState(false);
-  const [publishingGmb, setPublishingGmb] = useState(false);
-  const [syncingSocial, setSyncingSocial] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [twitterMode, setTwitterMode] = useState<"single" | "thread">("thread");
   const [twitterThreadCount, setTwitterThreadCount] = useState<2 | 3>(3);
@@ -315,117 +318,56 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
     }
   };
 
-  const handlePublishToWeb = async () => {
-    if (!projectId || !kit) return;
-    setPublishingBlog(true);
-    try {
-      await apiClient.updateCampaignKit(projectId, {
-        article_slug: kit.article_slug,
-        article_url: kit.article_url,
-        article_payload: kit.article_payload,
-      });
-      const res = await apiClient.publishCampaignBlog(projectId, {
-        target_site: kit.article_payload?.target_site,
-      });
-      await loadKit();
-      await onRefresh();
-      showToast("success", res.message);
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "Error al subir el artículo a tu web");
-    } finally {
-      setPublishingBlog(false);
-    }
-  };
-
-  const handleDownloadMarkdown = () => {
-    if (!kit) return;
-    const art = kit.article_payload;
-    const esc = (v: string) => (v || "").replace(/\r?\n/g, " ").replace(/"/g, '\\"');
-    const md = [
-      "---",
-      `title: "${esc(art.title || "")}"`,
-      `seoTitle: "${esc(art.seo_title || "")}"`,
-      `description: "${esc(art.description || "")}"`,
-      `answerFirst: "${esc(art.answer_first || "")}"`,
-      `date: "${esc(art.date || new Date().toISOString().slice(0, 10))}"`,
-      `keyword: "${esc(art.keyword || "")}"`,
-      `servicioRelacionado: "${esc(art.servicio_relacionado || "/servicios/automatizacion-operaciones")}"`,
-      `casoRelacionado: "${esc(art.caso_relacionado || "/casos")}"`,
-      "---",
-      "",
-      art.body_markdown || "",
-    ].join("\n");
-    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${kit.article_slug || "articulo"}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleSyncSocial = async (step: "linkedin" | "reels" | "carousel", reelIndex = 0) => {
-    if (!projectId || !kit) return;
-    setSyncingSocial(true);
-    try {
-      await handleSaveKit(kit);
-      const res = await apiClient.syncCampaignSocial(projectId, { step, reel_index: reelIndex });
-      await onRefresh();
-      showToast("success", `Sincronizado (${res.synced_count} canal/es) en el Planificador Editorial.`);
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "Error al sincronizar con el planificador");
-    } finally {
-      setSyncingSocial(false);
-    }
-  };
-
-  const handleSendEmail = async (sendNow: boolean) => {
-    if (!projectId || !kit) return;
-    setSendingEmail(true);
-    try {
-      await handleSaveKit(kit);
-      const res = await apiClient.sendCampaignEmail(projectId, { send_now: sendNow });
-      await loadKit();
-      showToast("success", res.message);
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "Error al conectar con Brevo");
-    } finally {
-      setSendingEmail(false);
-    }
-  };
-
-  const handlePublishGmb = async () => {
-    if (!projectId || !kit) return;
-    setPublishingGmb(true);
-    try {
-      await handleSaveKit(kit);
-      const res = await apiClient.publishCampaignGmb(projectId, {
-        cta_type: kit.gmb_payload?.cta_type || "LEARN_MORE",
-      });
-      await loadKit();
-      showToast("success", res.message);
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "Error al publicar en Google My Business");
-    } finally {
-      setPublishingGmb(false);
-    }
-  };
-
   if (!projectId) {
     return (
-      <div className="rounded-2xl border border-slate-700/80 bg-slate-900/85 p-10 text-center space-y-4">
-        <Sparkles className="w-10 h-10 text-amber-400 mx-auto" />
-        <h3 className="text-lg font-bold text-white">Elige primero una idea en el Tablero</h3>
-        <p className="text-sm text-slate-300 max-w-md mx-auto">
-          Selecciona o crea una idea en el Tablero Kanban para convertirla en un artículo de blog y sus 6 adaptaciones.
-        </p>
-        <button
-          type="button"
-          onClick={() => navigateToTool("pipeline")}
-          className="px-5 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-sm transition"
-        >
-          Ir al Tablero
-        </button>
+      <div className="space-y-4">
+        <div className="rounded-2xl border border-cyan-500/35 bg-slate-900/90 p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+              Paso 0 · Voz de Marca
+            </span>
+            <p className="text-sm font-bold text-white mt-0.5">
+              {creatorProfile?.niche?.trim()
+                ? `${creatorName} · ${creatorProfile.niche}`
+                : "Configura tu marca, tono y casos reales antes de empezar"}
+            </p>
+          </div>
+          {onOpenProfile && (
+            <button
+              type="button"
+              onClick={() => onOpenProfile("general")}
+              className="px-4 py-2 rounded-xl border border-cyan-400/50 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-bold text-cyan-200 transition"
+            >
+              Editar Voz de Marca
+            </button>
+          )}
+        </div>
+
+        <Step1BlogArticle
+          projects={projects}
+          activeProject={null}
+          creatingManualIdea={creatingManualIdea}
+          openManualIdeaSignal={openManualIdeaSignal}
+          onSelectProject={handleSelectProject}
+          onCreateManualIdea={handleCreateManualIdea}
+          article={{}}
+          articleSlug=""
+          articleUrl=""
+          articleStatus="DRAFT"
+          generating={generatingStep === "article"}
+          generatingImage={generatingCover}
+          copiedKey={copiedKey}
+          instructions={instructionsMap.article}
+          onChangeInstructions={(v) => setInstructionsMap((p) => ({ ...p, article: v }))}
+          onChangeArticle={() => {}}
+          onSelectTargetSite={() => {}}
+          onChangeSlug={() => {}}
+          onChangeUrl={() => {}}
+          onGenerate={() => {}}
+          onGenerateCover={() => {}}
+          onDownloadMarkdown={() => {}}
+          onCopy={(k, t, l) => void handleCopy(k, t, l)}
+        />
       </div>
     );
   }
@@ -452,12 +394,82 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
     }
   };
 
+  const buildCurrentArticleMarkdown = (): string => {
+    if (!kit) return "";
+    const art = kit.article_payload;
+    const esc = (v: string) => (v || "").replace(/\r?\n/g, " ").replace(/"/g, '\\"');
+    return [
+      "---",
+      `title: "${esc(art.title || "")}"`,
+      `seoTitle: "${esc(art.seo_title || "")}"`,
+      `description: "${esc(art.description || "")}"`,
+      `answerFirst: "${esc(art.answer_first || "")}"`,
+      `date: "${esc(art.date || new Date().toISOString().slice(0, 10))}"`,
+      `keyword: "${esc(art.keyword || "")}"`,
+      `servicioRelacionado: "${esc(art.servicio_relacionado || "/servicios/automatizacion-operaciones")}"`,
+      `casoRelacionado: "${esc(art.caso_relacionado || "/casos")}"`,
+      "---",
+      "",
+      art.body_markdown || "",
+    ].join("\n");
+  };
+
+  const handleDownloadMarkdown = () => {
+    if (!kit) return;
+    const md = buildCurrentArticleMarkdown();
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${kit.article_slug || "articulo"}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const activeStep = WIZARD_STEPS[activeStepIdx];
+  const completedStepsCount = WIZARD_STEPS.filter((st) => isStepDone(st.id)).length;
+  const nextPendingStepIdx = WIZARD_STEPS.findIndex((st) => !isStepDone(st.id));
+  const hasBrandVoice = Boolean(creatorProfile?.niche?.trim());
 
   return (
     <div className="space-y-5">
       {/* Guided Top Bar & 8-Step Stepper */}
       <div className="rounded-2xl border border-slate-700/80 bg-slate-900/90 p-4 sm:p-5 space-y-4 shadow-xl">
+        {/* Rescued from Guide: Smart Progress + Brand Voice (Paso 0) Quick Access */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/90">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/35 bg-cyan-500/15 px-3 py-1 font-bold text-cyan-200">
+              <Sparkles className="w-3.5 h-3.5 text-cyan-300" />
+              Progreso campaña: {completedStepsCount}/8 pasos listos
+            </span>
+            {nextPendingStepIdx >= 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveStepIdx(nextPendingStepIdx)}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-[#050811] hover:border-cyan-400/50 px-3 py-1 text-[11px] font-semibold text-slate-300 hover:text-white transition"
+              >
+                <span>Siguiente pendiente: Paso {WIZARD_STEPS[nextPendingStepIdx].num} ({WIZARD_STEPS[nextPendingStepIdx].shortTitle})</span>
+                <ArrowRight className="w-3 h-3 text-cyan-300" />
+              </button>
+            )}
+          </div>
+
+          {onOpenProfile && (
+            <button
+              type="button"
+              onClick={() => onOpenProfile("general")}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                hasBrandVoice
+                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                  : "border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+              }`}
+              title="Editar voz de marca, tono, cliente ideal y casos reales (Paso 0)"
+            >
+              <span>{hasBrandVoice ? "✓ Voz de Marca:" : "⚠ Configura tu Marca:"}</span>
+              <span className="text-white">{creatorName}</span>
+            </button>
+          )}
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -566,28 +578,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
       </div>
 
       {/* Active Step Content */}
-      {!projectId ? (
-        <div className="rounded-2xl border border-slate-700/80 bg-slate-900/80 p-10 text-center space-y-4">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300">
-            <Sparkles className="w-6 h-6" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-base font-bold text-white">
-              Elige o crea una idea para empezar los 8 pasos
-            </h3>
-            <p className="text-xs text-slate-400 max-w-md mx-auto">
-              Selecciona un proyecto en el selector superior o crea una nueva idea en el Tablero de Contenido para generar tu artículo, LinkedIn, Reels, Carrusel, Email, Stories, Google y Twitter/X.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigateToTool("pipeline")}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs transition"
-          >
-            Ir al Tablero de Ideas
-          </button>
-        </div>
-      ) : loading ? (
+      {loading ? (
         <div className="rounded-2xl border border-slate-700/80 bg-slate-900/70 p-12 text-center text-sm text-slate-300">
           Cargando campaña omnicanal...
         </div>
@@ -618,10 +609,10 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
             </button>
             <button
               type="button"
-              onClick={() => navigateToTool("pipeline")}
+              onClick={() => navigateToTool("connections-apis")}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-600 bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-semibold text-xs transition"
             >
-              Volver al Tablero
+              Revisar Ajustes / Motor IA
             </button>
           </div>
         </div>
@@ -632,6 +623,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
               projects={projects}
               activeProject={activeProject}
               creatingManualIdea={creatingManualIdea}
+              openManualIdeaSignal={openManualIdeaSignal}
               onSelectProject={handleSelectProject}
               onCreateManualIdea={handleCreateManualIdea}
               article={kit.article_payload}
@@ -639,8 +631,8 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
               articleUrl={kit.article_url}
               articleStatus={kit.article_status}
               generating={generatingStep === "article"}
-              publishing={publishingBlog}
               generatingImage={generatingCover}
+              copiedKey={copiedKey}
               instructions={instructionsMap.article}
               onChangeInstructions={(v) => setInstructionsMap((p) => ({ ...p, article: v }))}
               onChangeArticle={(next) => setKit({ ...kit, article_payload: next })}
@@ -655,8 +647,8 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
               onChangeUrl={(url) => setKit({ ...kit, article_url: url })}
               onGenerate={() => void handleGenerateStep("article")}
               onGenerateCover={() => void handleGenerateCover()}
-              onPublishToWeb={() => void handlePublishToWeb()}
               onDownloadMarkdown={handleDownloadMarkdown}
+              onCopy={(k, t, l) => void handleCopy(k, t, l)}
             />
           )}
 
@@ -665,13 +657,11 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
               linkedin={kit.linkedin_payload}
               articleUrl={kit.article_url}
               generating={generatingStep === "linkedin"}
-              syncing={syncingSocial}
               copiedKey={copiedKey}
               instructions={instructionsMap.linkedin}
               onChangeInstructions={(v) => setInstructionsMap((p) => ({ ...p, linkedin: v }))}
               onChangeLinkedin={(next) => setKit({ ...kit, linkedin_payload: next })}
               onGenerate={() => void handleGenerateStep("linkedin")}
-              onSyncToPlanner={() => void handleSyncSocial("linkedin")}
               onCopy={(k, t, l) => void handleCopy(k, t, l)}
             />
           )}
@@ -685,13 +675,11 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
               niche={creatorNiche}
               reels={kit.reels_payload}
               generating={generatingStep === "reels"}
-              syncing={syncingSocial}
               copiedKey={copiedKey}
               instructions={instructionsMap.reels}
               onChangeInstructions={(v) => setInstructionsMap((p) => ({ ...p, reels: v }))}
               onChangeReels={(next) => setKit({ ...kit, reels_payload: next })}
               onGenerate={() => void handleGenerateStep("reels")}
-              onSyncReelToPlanner={(idx) => void handleSyncSocial("reels", idx)}
               onOpenTeleprompter={(reel) => setTeleprompterReel(reel)}
               onCopy={(k, t, l) => void handleCopy(k, t, l)}
               onToast={showToast}
@@ -703,13 +691,11 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
               carousel={kit.carousel_payload}
               articleUrl={kit.article_url}
               generating={generatingStep === "carousel"}
-              syncing={syncingSocial}
               copiedKey={copiedKey}
               instructions={instructionsMap.carousel}
               onChangeInstructions={(v) => setInstructionsMap((p) => ({ ...p, carousel: v }))}
               onChangeCarousel={(next) => setKit({ ...kit, carousel_payload: next })}
               onGenerate={() => void handleGenerateStep("carousel")}
-              onSyncToPlanner={() => void handleSyncSocial("carousel")}
               onCopy={(k, t, l) => void handleCopy(k, t, l)}
             />
           )}
@@ -719,13 +705,11 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
               email={kit.email_payload}
               articleUrl={kit.article_url}
               generating={generatingStep === "email"}
-              sending={sendingEmail}
               copiedKey={copiedKey}
               instructions={instructionsMap.email}
               onChangeInstructions={(v) => setInstructionsMap((p) => ({ ...p, email: v }))}
               onChangeEmail={(next) => setKit({ ...kit, email_payload: next })}
               onGenerate={() => void handleGenerateStep("email")}
-              onSendBrevo={(now) => void handleSendEmail(now)}
               onCopy={(k, t, l) => void handleCopy(k, t, l)}
             />
           )}
@@ -749,13 +733,11 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
               gmb={kit.gmb_payload}
               articleUrl={kit.article_url}
               generating={generatingStep === "gmb"}
-              publishing={publishingGmb}
               copiedKey={copiedKey}
               instructions={instructionsMap.gmb}
               onChangeInstructions={(v) => setInstructionsMap((p) => ({ ...p, gmb: v }))}
               onChangeGmb={(next) => setKit({ ...kit, gmb_payload: next })}
               onGenerate={() => void handleGenerateStep("gmb")}
-              onPublishGmb={() => void handlePublishGmb()}
               onCopy={(k, t, l) => void handleCopy(k, t, l)}
             />
           )}
@@ -814,10 +796,10 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
             ) : (
               <button
                 type="button"
-                onClick={() => navigateToTool("publishing-hitl", { publishingSubTab: "planner" })}
+                onClick={() => navigateToTool("analytics-rmta")}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition"
               >
-                Ir al Planificador
+                Ver Resultados y Métricas
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}
