@@ -317,6 +317,7 @@ class HybridLLMRouter:
         system_prompt: str,
         user_prompt: str,
         temperature: float | None = 0.4,
+        num_predict: int | None = None,
     ) -> str:
         return await stream_ollama_chat(
             base_url=base_url,
@@ -325,6 +326,7 @@ class HybridLLMRouter:
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             temperature=temperature,
+            num_predict=num_predict or 1600,
         )
 
     async def _invoke_json(
@@ -332,6 +334,7 @@ class HybridLLMRouter:
         agent_id: str,
         user_prompt: str,
         creator_profile: dict[str, Any] | None = None,
+        max_tokens: int | None = None,
     ) -> tuple[dict[str, Any] | None, str]:
         cfg = self._effective_settings()
         mode = cfg["active_provider"]
@@ -355,6 +358,7 @@ class HybridLLMRouter:
                         system_prompt=system_prompt,
                         user_prompt=user_prompt,
                         temperature=0.4,
+                        num_predict=max_tokens or 1600,
                     )
                     if content:
                         parsed = _extract_json_object(content)
@@ -369,6 +373,7 @@ class HybridLLMRouter:
                         api_key=cfg["gemini_api_key"],
                         system_prompt=system_prompt,
                         user_prompt=user_prompt,
+                        max_output_tokens=max_tokens or 4096,
                     )
                     if parsed:
                         return parsed, "gemini:gemini-2.5-flash"
@@ -382,6 +387,7 @@ class HybridLLMRouter:
                         model=cfg["anthropic_model"],
                         system_prompt=system_prompt,
                         user_prompt=user_prompt,
+                        max_tokens=max_tokens or 4096,
                     )
                     if parsed:
                         return parsed, f"anthropic:{cfg['anthropic_model']}"

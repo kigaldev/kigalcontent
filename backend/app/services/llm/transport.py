@@ -184,7 +184,7 @@ async def stream_ollama_chat(
     system_prompt: str,
     user_prompt: str,
     temperature: float | None = 0.4,
-    num_predict: int = 750,
+    num_predict: int = 1600,
 ) -> str:
     """Stream Ollama /api/chat tokens so Cloudflare Tunnel never hits its 100s idle timeout."""
     options: dict[str, Any] = {"num_predict": num_predict}
@@ -205,7 +205,7 @@ async def stream_ollama_chat(
     }
 
     chunks: list[str] = []
-    timeout = httpx.Timeout(connect=10.0, read=45.0, write=15.0, pool=15.0)
+    timeout = httpx.Timeout(connect=10.0, read=95.0, write=15.0, pool=15.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
         async with client.stream(
             "POST",
@@ -239,8 +239,9 @@ async def invoke_anthropic_json(
     model: str,
     system_prompt: str,
     user_prompt: str,
+    max_tokens: int = 4096,
 ) -> dict[str, Any] | None:
-    async with httpx.AsyncClient(timeout=45.0) as client:
+    async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.post(
             "https://api.anthropic.com/v1/messages",
             headers={
@@ -251,7 +252,7 @@ async def invoke_anthropic_json(
             },
             json={
                 "model": model,
-                "max_tokens": 2048,
+                "max_tokens": max_tokens,
                 "system": [
                     {
                         "type": "text",
@@ -306,10 +307,11 @@ async def invoke_gemini_json(
     system_prompt: str,
     user_prompt: str,
     model: str = "gemini-2.5-flash",
+    max_output_tokens: int = 4096,
 ) -> dict[str, Any] | None:
     """Invoke Google Gemini REST API with JSON output mode as cloud fallback."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    async with httpx.AsyncClient(timeout=35.0) as client:
+    async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.post(
             url,
             headers={
@@ -322,6 +324,7 @@ async def invoke_gemini_json(
                 "generationConfig": {
                     "responseMimeType": "application/json",
                     "temperature": 0.4,
+                    "maxOutputTokens": max_output_tokens,
                 },
             },
         )

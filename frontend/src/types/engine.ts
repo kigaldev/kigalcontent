@@ -710,7 +710,11 @@ export type CampaignStepId =
   | "gmb"
   | "twitter";
 
+export type BlogTargetSite = "kigaldev" | "kikegallego";
+
 export interface BlogArticlePayload {
+  target_site?: BlogTargetSite;
+  target_site_reason?: string;
   title?: string;
   seo_title?: string;
   slug?: string;
@@ -720,6 +724,9 @@ export interface BlogArticlePayload {
   date?: string;
   servicio_relacionado?: string;
   caso_relacionado?: string;
+  cta_title?: string;
+  cta_label?: string;
+  cta_url?: string;
   body_markdown?: string;
   faq_items?: Array<{ question: string; answer: string }>;
   cover_image_prompt?: string;

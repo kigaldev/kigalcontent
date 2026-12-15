@@ -1,4 +1,4 @@
-"""Omnichannel 7-Step Blog-First AI Campaign Kit Generator (Gemini -> Ollama -> Deterministic fallback)."""
+"""Omnichannel 8-Step Blog-First AI Campaign Kit Generator (Gemini -> Ollama -> Deterministic fallback)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,115 @@ RESERVED_BLOG_SLUGS = {
     "guia-claude-para-negocios",
     "checklist-automatizacion",
 }
+
+SITE_PROFILES: dict[str, dict[str, Any]] = {
+    "kikegallego": {
+        "site_id": "kikegallego",
+        "domain": "kikegallego.com",
+        "brand_name": "Kike Gallego",
+        "public_base": "https://kikegallego.com/guias",
+        "focus": "Estrategia empresarial, criterio directivo, dirección tecnológica y competitividad en pymes.",
+        "default_service": "/analisis-ejecutivo",
+        "default_case": "/casos",
+        "cta_title": "Da el siguiente paso con criterio directivo",
+        "cta_label": "Solicitar Análisis Ejecutivo en kikegallego.com →",
+        "cta_url": "https://kikegallego.com/analisis-ejecutivo",
+        "service_markers": (
+            "/analisis-ejecutivo",
+            "/mapa-estrategico",
+            "/direccion-tecnologica",
+            "/consejero-de-cabecera",
+            "/formacion",
+            "/contacto",
+            "kikegallego.com",
+        ),
+    },
+    "kigaldev": {
+        "site_id": "kigaldev",
+        "domain": "kigaldev.com",
+        "brand_name": "Kigaldev",
+        "public_base": "https://kigaldev.com/recursos",
+        "focus": "Implementación técnica, automatización de operaciones, desarrollo con IA y conversión web.",
+        "default_service": "/servicios/automatizacion-operaciones",
+        "default_case": "/casos",
+        "cta_title": "¿Quieres implantar esto en tu empresa?",
+        "cta_label": "Ver servicio de Automatización e IA en kigaldev.com →",
+        "cta_url": "https://kigaldev.com/servicios/automatizacion-operaciones",
+        "service_markers": (
+            "/servicios",
+            "/recursos/checklist-automatizacion",
+            "/presupuesto",
+            "/contacto",
+            "kigaldev.com",
+        ),
+    },
+}
+
+
+def recommend_target_site(title: str, context_notes: str = "") -> tuple[str, str]:
+    """Classify article topic as strategic executive (kikegallego.com) vs tech/AI implementation (kigaldev.com)."""
+    haystack = f"{title} {context_notes}".lower()
+    strategic_terms = (
+        "empresas españolas",
+        "grandes compañías",
+        "pyme",
+        "pymes",
+        "estrateg",
+        "dirección",
+        "directivo",
+        "gerente",
+        "ceo",
+        "cto",
+        "madurez",
+        "competitividad",
+        "adopción",
+        "brecha",
+        "mercado",
+        "consejero",
+        "formación",
+        "presupuesto",
+        "rentabilidad",
+        "estudio",
+        "informe",
+        "%",
+    )
+    tech_terms = (
+        "automatiz",
+        "onboarding",
+        "n8n",
+        "make.com",
+        "webhook",
+        "api",
+        "código",
+        "codigo",
+        "software",
+        "cro",
+        "landing",
+        "claude",
+        "openai",
+        "gemini",
+        "ollama",
+        "qwen",
+        "workflow",
+        "arquitectura",
+        "fastapi",
+        "next.js",
+        "herramienta",
+    )
+    strat_score = sum(2 for term in strategic_terms if term in haystack)
+    tech_score = sum(2 for term in tech_terms if term in haystack)
+    if "inteligencia artificial" in haystack or re.search(r"\bia\b", haystack):
+        tech_score += 1
+
+    if strat_score > tech_score:
+        return (
+            "kikegallego",
+            "Tema estratégico / de mercado empresarial → recomendado para kikegallego.com.",
+        )
+    return (
+        "kigaldev",
+        "Tema técnico / de automatización e IA aplicada → recomendado para kigaldev.com.",
+    )
 
 
 def slugify_blog(text: str) -> str:
@@ -41,14 +150,20 @@ def compute_seo_aeo_score(article: dict[str, Any]) -> dict[str, Any]:
     answer_words = len(answer.split())
     h2_count = len(re.findall(r"^##\s+", body, flags=re.MULTILINE))
     kw_in_title = bool(keyword and keyword.lower() in (title + " " + seo_title).lower())
+    body_lower = body.lower()
+    all_cta_markers = SITE_PROFILES["kikegallego"]["service_markers"] + SITE_PROFILES["kigaldev"]["service_markers"]
+    has_service_cta = any(marker in body_lower for marker in all_cta_markers)
+    has_faq_in_body = "preguntas frecuentes" in body_lower or "### ¿" in body_lower
 
     checks = {
         "seo_title_ok": 10 <= len(seo_title) <= 65,
         "description_ok": 40 <= len(desc) <= 165,
         "answer_first_ok": 25 <= answer_words <= 75,
-        "keyword_ok": bool(keyword) and (kw_in_title or keyword.lower() in body.lower()),
-        "structure_ok": h2_count >= 3 and body_words >= 450,
-        "faq_ok": len(faqs) >= 2,
+        "keyword_ok": bool(keyword) and (kw_in_title or keyword.lower() in body_lower),
+        "min_words_ok": body_words >= 500,
+        "structure_ok": h2_count >= 3 and body_words >= 500,
+        "cta_ok": has_service_cta,
+        "faq_ok": len(faqs) >= 2 and has_faq_in_body,
     }
     passed = sum(1 for v in checks.values() if v)
     score = round((passed / len(checks)) * 100)
@@ -60,6 +175,147 @@ def compute_seo_aeo_score(article: dict[str, Any]) -> dict[str, Any]:
         "faq_count": len(faqs),
         "checks": checks,
     }
+
+
+def _default_faqs_for_article(working_title: str, site_key: str) -> list[dict[str, str]]:
+    topic_short = working_title[:65].rstrip(".: ")
+    if site_key == "kikegallego":
+        return [
+            {
+                "question": f"¿Por qué existe tanta diferencia al abordar {topic_short.lower()} según el tamaño de empresa?",
+                "answer": "Las grandes compañías suelen contar con presupuesto e infraestructura previa, mientras que una pyme necesita elegir 1 o 2 procesos de retorno rápido antes de invertir en proyectos complejos.",
+            },
+            {
+                "question": "¿Cuál es el primer paso recomendado antes de contratar herramientas o proveedores?",
+                "answer": "Definir qué decisión o cuello de botella operativo quieres resolver y fijar métricas simples (horas ahorradas, errores evitados o margen) en un Análisis Ejecutivo inicial.",
+            },
+            {
+                "question": "¿Cuánto tiempo tarda una pyme en ver resultados medibles?",
+                "answer": "Cuando se prioriza bien el alcance desde dirección, los primeros flujos validados suelen estar en producción entre 2 y 4 semanas sin frenar la actividad diaria.",
+            },
+        ]
+    return [
+        {
+            "question": f"¿Cuánto tarda en implantarse un sistema práctico para {topic_short.lower()}?",
+            "answer": "Un flujo bien acotado de automatización e IA queda diseñado, probado y funcionando en producción entre 7 y 15 días laborables.",
+        },
+        {
+            "question": "¿Hace falta cambiar todo el software actual de la empresa?",
+            "answer": "No. Se conecta por API o webhooks sobre las herramientas que tu equipo ya utiliza cada día (CRM, correo, hojas de cálculo o ERP).",
+        },
+        {
+            "question": "¿Cómo se evitan errores automáticos o alucinaciones de la IA?",
+            "answer": "Separando las reglas deterministas de la capa de redacción y manteniendo revisión humana en los envíos críticos con clientes.",
+        },
+    ]
+
+
+def _ensure_article_completeness(
+    art: dict[str, Any],
+    *,
+    working_title: str,
+    context_notes: str,
+    icp: str,
+    site_key: str,
+    site_reason: str,
+) -> dict[str, Any]:
+    """Guarantee >= 550 words, embedded service CTA link, and embedded FAQs inside body_markdown."""
+    profile = SITE_PROFILES.get(site_key, SITE_PROFILES["kigaldev"])
+    body = str(art.get("body_markdown") or "").strip()
+    faqs = [
+        {"question": str(f.get("question") or "").strip(), "answer": str(f.get("answer") or "").strip()}
+        for f in (art.get("faq_items") or [])
+        if isinstance(f, dict) and str(f.get("question") or "").strip() and str(f.get("answer") or "").strip()
+    ]
+    if len(faqs) < 3:
+        existing_q = {f["question"].lower() for f in faqs}
+        for fallback_q in _default_faqs_for_article(working_title, site_key):
+            if fallback_q["question"].lower() not in existing_q:
+                faqs.append(fallback_q)
+            if len(faqs) >= 3:
+                break
+
+    servicio = str(art.get("servicio_relacionado") or "").strip()
+    valid_prefixes = profile["service_markers"]
+    if not servicio or not any(servicio.startswith(p) for p in valid_prefixes if p.startswith("/")):
+        servicio = profile["default_service"]
+
+    base_domain = f"https://{profile['domain']}"
+    cta_url = str(art.get("cta_url") or f"{base_domain}{servicio}").strip()
+    cta_title = str(art.get("cta_title") or profile["cta_title"]).strip()
+    cta_label = str(art.get("cta_label") or profile["cta_label"]).strip()
+
+    # Expand body if below 500 words (covers short LLM responses + deterministic fallback cleanly)
+    if len(body.split()) < 480:
+        notes_line = (
+            f"Partiendo del contexto real (**{context_notes.strip()[:260]}**), "
+            if context_notes.strip()
+            else ""
+        )
+        expansion_sections = [
+            (
+                f"## Qué está pasando realmente alrededor de {working_title[:75]}\n\n"
+                f"{notes_line}"
+                f"cuando analizamos proyectos reales en {icp.lower()}, el freno principal rara vez es la falta de herramientas en el mercado. "
+                f"El problema aparece cuando una organización intenta copiar soluciones genéricas sin haber ordenado antes sus prioridades de negocio, los responsables de cada proceso y los datos mínimos de control.\n\n"
+                f"Mientras las grandes estructuras pueden permitirse equipos dedicados a probar tecnología meses enteros, una pyme necesita convertir cada euro invertido en tiempo recuperado, menos errores operativos y mayor velocidad comercial desde el primer mes."
+            ),
+            (
+                f"## Los 3 errores que más presupuesto queman al empezar\n\n"
+                f"- **Empezar por la herramienta y no por el cuello de botella:** contratar licencias o chatbots aislados antes de saber qué tarea consume horas de equipo cada semana.\n"
+                f"- **Dejar el proceso sin responsable ni revisión:** automatizar pasos críticos sin un criterio humano claro termina generando desconfianza interna y abandono.\n"
+                f"- **No medir el punto de partida:** si no anotas cuántas horas o clientes se pierden hoy en seguimiento manual, nunca sabrás el retorno real a los 30 días."
+            ),
+            (
+                f"## Hoja de ruta práctica en 4 fases para implantarlo con criterio\n\n"
+                f"1. **Diagnóstico con impacto en margen (Días 1–3):** identifica los dos flujos con mayor volumen repetitivo y menor riesgo técnico.\n"
+                f"2. **Diseño simple de entrada y estado (Días 4–7):** centraliza la información en una única fuente de verdad evitando duplicidades entre correo, chats y hojas de cálculo.\n"
+                f"3. **Piloto controlado con equipo real (Días 8–12):** automatiza borradores, resúmenes y avisos internos manteniendo aprobación humana donde hay relación directa con el cliente.\n"
+                f"4. **Medición y escalado (Día 30):** evalúa horas semanales ahorradas, tiempos de respuesta y errores evitados antes de abrir el siguiente frente."
+            ),
+            (
+                f"## Qué indicadores revisar al terminar el primer mes\n\n"
+                f"Para saber si la iniciativa aporta valor real en tu operativa, vigila tres métricas concretas: porcentaje de tareas manuales reducidas, tiempo medio desde que entra una oportunidad hasta la primera respuesta y adopción real del sistema por parte del equipo sin volver a procesos paralelos."
+            ),
+        ]
+        body = f"{body}\n\n" + "\n\n".join(expansion_sections) if body else "\n\n".join(expansion_sections)
+
+    # Ensure Service CTA is embedded inside body_markdown before FAQs
+    body_lower = body.lower()
+    has_cta_link = any(marker in body_lower for marker in profile["service_markers"])
+    if not has_cta_link:
+        cta_block = (
+            f"\n\n---\n\n"
+            f"## {cta_title}\n\n"
+            f"Si quieres aplicar esto en tu empresa con una hoja de ruta realista y sin pruebas a ciegas, "
+            f"podemos revisar tu caso concreto y definir el primer paso medible.\n\n"
+            f"**[{cta_label}]({cta_url})** · También puedes **[escribirnos directamente](/contacto)**."
+        )
+        faq_match = re.search(r"\n+##\s+Preguntas frecuentes\b", body, flags=re.IGNORECASE)
+        if faq_match:
+            idx = faq_match.start()
+            body = body[:idx].rstrip() + cta_block + "\n\n" + body[idx:].lstrip()
+        else:
+            body = body.rstrip() + cta_block
+
+    # Ensure FAQs section is embedded directly inside body_markdown
+    if "preguntas frecuentes" not in body.lower():
+        faq_md_lines = ["\n\n---\n\n## Preguntas frecuentes\n"]
+        for item in faqs:
+            faq_md_lines.append(f"### {item['question']}\n\n{item['answer']}\n")
+        body = body.rstrip() + "\n".join(faq_md_lines)
+
+    art["target_site"] = profile["site_id"]
+    art["target_site_reason"] = site_reason
+    art["servicio_relacionado"] = servicio
+    art["caso_relacionado"] = profile["default_case"]
+    art["cta_title"] = cta_title
+    art["cta_label"] = cta_label
+    art["cta_url"] = cta_url
+    art["faq_items"] = faqs
+    art["body_markdown"] = body.strip()
+    art["seo_score"] = compute_seo_aeo_score(art)
+    return art
 
 
 def render_email_html(
@@ -179,6 +435,7 @@ async def generate_campaign_step_task(
     slide_count: int = 7,
     twitter_mode: str = "thread",
     thread_count: int = 3,
+    target_site: str | None = None,
 ) -> tuple[Any, str, bool]:
     """Generate one step of the 8-step omnichannel campaign kit via Gemini/Ollama or deterministic fallback."""
     profile = creator_profile or {}
@@ -189,23 +446,39 @@ async def generate_campaign_step_task(
     extra_instr = f"\nINSTRUCCIONES DEL USUARIO: {instructions.strip()}\n" if instructions.strip() else ""
 
     if step == "article":
+        rec_site, rec_reason = recommend_target_site(working_title, context_notes)
+        chosen_site = target_site if target_site in SITE_PROFILES else rec_site
+        site_cfg = SITE_PROFILES[chosen_site]
+        site_reason = (
+            rec_reason
+            if chosen_site == rec_site
+            else f"Web seleccionada manualmente: {site_cfg['domain']}."
+        )
         prompt = (
-            f"Redacta un artículo completo para el blog de kigaldev.com optimizado para SEO clásico, GEO (Google AI Overviews) y AEO (ChatGPT/Perplexity).\n"
+            f"Redacta un artículo completo en español de España para el blog de {site_cfg['domain']} ({site_cfg['focus']})\n"
+            f"Optimizado para SEO clásico, GEO (Google AI Overviews) y AEO (ChatGPT/Perplexity).\n"
             f"IDEA BASE: {working_title}\n"
             f"CONTEXTO / NOTAS: {context_notes or 'Sin notas adicionales.'}\n"
             f"NICHO: {niche} · ICP: {icp}\n"
+            f"REQUISITOS OBLIGATORIOS:\n"
+            f"1. Extensión mínima real de 700 a 1.000 palabras en `body_markdown` (prohibido resumir o dejar menos de 600 palabras).\n"
+            f"2. Estructura clara con mínimo 3-4 encabezados `##` (H2), viñetas accionables y pasos reales sin clichés de IA.\n"
+            f"3. Incluye dentro de `body_markdown` un bloque final de CTA enlazando al servicio principal: [{site_cfg['cta_label']}]({site_cfg['cta_url']}).\n"
+            f"4. Incluye al final de `body_markdown` la sección `## Preguntas frecuentes` con las mismas 3 preguntas (`### Pregunta` + respuesta) que devuelvas en `faq_items`.\n"
             f"{extra_instr}"
-            "Devuelve EXCLUSIVAMENTE JSON con:\n"
-            '{"title": "H1 claro", "seo_title": "<=60 chars", "slug": "kebab-case-sin-tildes", '
+            "Devuelve EXCLUSIVAMENTE JSON válido con:\n"
+            '{"title": "H1 claro y directo", "seo_title": "<=60 chars", "slug": "kebab-case-sin-tildes", '
             '"description": "Meta description <=155 chars", '
-            '"answer_first": "Párrafo directo de 40-60 palabras respondiendo qué es y impacto real", '
-            '"keyword": "keyword principal", "servicio_relacionado": "/servicios/automatizacion-operaciones", '
-            '"caso_relacionado": "/casos", '
-            '"body_markdown": "Artículo largo (>=750 palabras) en markdown con ## H2, listas y pasos prácticos sin clichés", '
+            '"answer_first": "Párrafo directo de 40-60 palabras respondiendo qué es y el impacto real", '
+            f'"keyword": "keyword principal", "servicio_relacionado": "{site_cfg["default_service"]}", '
+            f'"caso_relacionado": "{site_cfg["default_case"]}", '
+            '"body_markdown": "Artículo completo >=700 palabras con ## H2, listas, bloque CTA al servicio y sección ## Preguntas frecuentes", '
             '"faq_items": [{"question": "...", "answer": "..."}], '
             '"cover_image_prompt": "Prompt editorial minimalista en inglés para portada 16:9 sin texto"}'
         )
-        parsed, provider = await router._invoke_json("blog_omnichannel_director", prompt, profile)
+        parsed, provider = await router._invoke_json(
+            "blog_omnichannel_director", prompt, profile, max_tokens=3600
+        )
         if parsed and str(parsed.get("body_markdown") or "").strip():
             title = str(parsed.get("title") or working_title).strip()
             slug = slugify_blog(str(parsed.get("slug") or title))
@@ -217,8 +490,8 @@ async def generate_campaign_step_task(
                 "answer_first": str(parsed.get("answer_first") or "").strip(),
                 "keyword": str(parsed.get("keyword") or title[:45]).strip(),
                 "date": date.today().isoformat(),
-                "servicio_relacionado": str(parsed.get("servicio_relacionado") or "/servicios/automatizacion-operaciones"),
-                "caso_relacionado": str(parsed.get("caso_relacionado") or "/casos"),
+                "servicio_relacionado": str(parsed.get("servicio_relacionado") or site_cfg["default_service"]),
+                "caso_relacionado": str(parsed.get("caso_relacionado") or site_cfg["default_case"]),
                 "body_markdown": str(parsed.get("body_markdown") or "").strip(),
                 "faq_items": parsed.get("faq_items") if isinstance(parsed.get("faq_items"), list) else [],
                 "cover_image_prompt": str(
@@ -227,7 +500,14 @@ async def generate_campaign_step_task(
                 ),
                 "cover_image_url": (article_payload or {}).get("cover_image_url", ""),
             }
-            art["seo_score"] = compute_seo_aeo_score(art)
+            art = _ensure_article_completeness(
+                art,
+                working_title=working_title,
+                context_notes=context_notes,
+                icp=icp,
+                site_key=chosen_site,
+                site_reason=site_reason,
+            )
             return art, provider, provider != "deterministic"
 
         slug = slugify_blog(working_title)
@@ -235,43 +515,32 @@ async def generate_campaign_step_task(
             "title": working_title,
             "seo_title": working_title[:58],
             "slug": slug,
-            "description": f"Guía práctica sobre {working_title[:95]}: errores frecuentes, arquitectura paso a paso y cómo implementarlo en tu pyme.",
+            "description": f"Guía práctica sobre {working_title[:95]}: brecha real, errores frecuentes y cómo implantarlo paso a paso en tu empresa.",
             "answer_first": (
-                f"{working_title} permite eliminar cuellos de botella operativos combinando procesos claros, "
-                f"automatización e inteligencia artificial medible. En Kigaldev lo implantamos para {icp[:70]} "
-                f"reduciendo tareas manuales repetitivas desde la primera semana sin frenar el trabajo diario."
+                f"{working_title} refleja una brecha operativa real entre quienes ya sistematizan decisiones y procesos "
+                f"con inteligencia artificial y quienes siguen trabajando a mano. En {site_cfg['brand_name']} ayudamos a {icp[:70]} "
+                f"a dar el salto con retorno medible desde el primer mes."
             ),
             "keyword": working_title.lower()[:48],
             "date": date.today().isoformat(),
-            "servicio_relacionado": "/servicios/automatizacion-operaciones",
-            "caso_relacionado": "/casos",
+            "servicio_relacionado": site_cfg["default_service"],
+            "caso_relacionado": site_cfg["default_case"],
             "body_markdown": (
-                f"Cuando una empresa empieza a crecer, el primer freno rara vez es la falta de demanda: suele ser la carga manual alrededor de {working_title.lower()}.\n\n"
-                f"## Qué falla hoy en la mayoría de pymes\n\n"
-                f"- Decisiones y seguimiento repartidos entre correos, hojas sueltas y chats.\n"
-                f"- Dependencia total de que una persona recuerde cada paso.\n"
-                f"- Cero trazabilidad para medir cuánto tiempo o margen se pierde cada semana.\n\n"
-                f"## Arquitectura paso a paso para implementarlo sin fricción\n\n"
-                f"1. **Diagnóstico del flujo real:** Mide dónde se van las horas antes de instalar ninguna herramienta.\n"
-                f"2. **Regla única de entrada y estado:** Centraliza cada solicitud en un tablero claro con alertas automáticas.\n"
-                f"3. **Asistencia con IA donde aporta velocidad:** Deja que la IA prepare borradores y resúmenes, manteniendo la revisión humana antes de publicar o enviar.\n\n"
-                f"## Cómo medir si está funcionando en 30 días\n\n"
-                f"Controla tres indicadores simples: horas semanales ahorradas, tasa de errores evitados y tiempo medio de respuesta al cliente."
+                f"El debate alrededor de **{working_title}** ya no va de moda tecnológica, sino de velocidad operativa y margen empresarial.\n\n"
+                f"Cuando una empresa supera sus primeros clientes o proyectos, cada tarea que depende de memoria manual o hilos dispersos empieza a frenar el crecimiento y a encarecer la entrega."
             ),
-            "faq_items": [
-                {
-                    "question": f"¿Cuánto tarda en implantarse {working_title.lower()[:55]}?",
-                    "answer": "Un flujo operativo bien acotado suele quedar validado y funcionando en producción entre 7 y 15 días laborables.",
-                },
-                {
-                    "question": "¿Hace falta cambiar todo el software de la empresa?",
-                    "answer": "No. Se conecta sobre las herramientas que ya usa el equipo para evitar fricciones y curvas de aprendizaje innecesarias.",
-                },
-            ],
+            "faq_items": _default_faqs_for_article(working_title, chosen_site),
             "cover_image_prompt": f"Editorial minimalist tech workspace illustrating {working_title}, slate blue and warm paper tones, no text",
             "cover_image_url": (article_payload or {}).get("cover_image_url", ""),
         }
-        art["seo_score"] = compute_seo_aeo_score(art)
+        art = _ensure_article_completeness(
+            art,
+            working_title=working_title,
+            context_notes=context_notes,
+            icp=icp,
+            site_key=chosen_site,
+            site_reason=site_reason,
+        )
         return art, "deterministic", False
 
     if step == "linkedin":

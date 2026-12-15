@@ -899,6 +899,7 @@ export const apiClient = {
       slide_count?: number;
       twitter_mode?: "single" | "thread";
       thread_count?: number;
+      target_site?: "kigaldev" | "kikegallego";
     }
   ) =>
     requestJson<{
@@ -913,7 +914,11 @@ export const apiClient = {
 
   publishCampaignBlog: (
     projectId: string,
-    payload?: { mode_override?: string; commit_message?: string }
+    payload?: {
+      mode_override?: string;
+      commit_message?: string;
+      target_site?: "kigaldev" | "kikegallego";
+    }
   ) =>
     requestJson<{
       published: boolean;

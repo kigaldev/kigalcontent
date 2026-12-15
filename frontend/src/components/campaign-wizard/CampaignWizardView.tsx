@@ -17,7 +17,7 @@ import { apiClient } from "@/lib/api";
 import { buildExternalStepPrompt } from "@/lib/externalAiPrompts";
 import { useEngineStore } from "@/store/useEngineStore";
 import { TeleprompterModal } from "@/components/TeleprompterModal";
-import type { CampaignKit, CampaignStepId, ContentProject, ReelItemPayload, TwoColumnScriptBlock } from "@/types/engine";
+import type { BlogArticlePayload, BlogTargetSite, CampaignKit, CampaignStepId, ContentProject, ReelItemPayload, TwoColumnScriptBlock } from "@/types/engine";
 import { Step1BlogArticle } from "./Step1BlogArticle";
 import { Step2LinkedInAdapt } from "./Step2LinkedInAdapt";
 import { Step3ReelsProduction } from "./Step3ReelsProduction";
@@ -186,6 +186,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
         slide_count: 7,
         twitter_mode: overrideTwitter?.mode ?? twitterMode,
         thread_count: overrideTwitter?.count ?? twitterThreadCount,
+        target_site: step === "article" ? kit?.article_payload?.target_site : undefined,
       });
       setKit(res.kit);
       showToast(
@@ -323,7 +324,9 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
         article_url: kit.article_url,
         article_payload: kit.article_payload,
       });
-      const res = await apiClient.publishCampaignBlog(projectId, {});
+      const res = await apiClient.publishCampaignBlog(projectId, {
+        target_site: kit.article_payload?.target_site,
+      });
       await loadKit();
       await onRefresh();
       showToast("success", res.message);
@@ -595,7 +598,7 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
           </div>
           <div className="space-y-1.5 max-w-lg mx-auto">
             <h3 className="text-base font-bold text-white">
-              No se pudo cargar la campaña de 7 pasos
+              No se pudo cargar la campaña de 8 pasos
             </h3>
             <p className="text-xs text-rose-200/90 font-mono bg-slate-950/70 border border-rose-500/30 rounded-lg px-3 py-2 break-words">
               {loadError || "El servidor backend no devolvió datos para esta campaña."}
@@ -641,6 +644,13 @@ export function CampaignWizardView({ onRefresh }: CampaignWizardViewProps) {
               instructions={instructionsMap.article}
               onChangeInstructions={(v) => setInstructionsMap((p) => ({ ...p, article: v }))}
               onChangeArticle={(next) => setKit({ ...kit, article_payload: next })}
+              onSelectTargetSite={(_site: BlogTargetSite, nextArticle: BlogArticlePayload, nextUrl: string) =>
+                setKit({
+                  ...kit,
+                  article_url: nextUrl,
+                  article_payload: nextArticle,
+                })
+              }
               onChangeSlug={(slug) => setKit({ ...kit, article_slug: slug })}
               onChangeUrl={(url) => setKit({ ...kit, article_url: url })}
               onGenerate={() => void handleGenerateStep("article")}

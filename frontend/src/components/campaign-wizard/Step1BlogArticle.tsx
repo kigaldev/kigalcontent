@@ -9,13 +9,141 @@ import {
   Eye,
   Globe,
   Image as ImageIcon,
+  Link2,
   Pencil,
+  Plus,
   PlusCircle,
   Search,
   Sparkles,
+  Trash2,
   Workflow,
 } from "lucide-react";
-import type { BlogArticlePayload, ContentProject } from "@/types/engine";
+import type { BlogArticlePayload, BlogTargetSite, ContentProject } from "@/types/engine";
+import { BlogArticleReaderPreview } from "./BlogArticleReaderPreview";
+
+const SITE_SERVICES: Record<
+  BlogTargetSite,
+  {
+    domain: string;
+    subtitle: string;
+    publicBase: string;
+    services: Array<{ path: string; label: string; ctaLabel: string }>;
+  }
+> = {
+  kikegallego: {
+    domain: "kikegallego.com",
+    subtitle: "Estrategia empresarial, dirección y pymes",
+    publicBase: "https://kikegallego.com/guias",
+    services: [
+      {
+        path: "/analisis-ejecutivo",
+        label: "Análisis Ejecutivo (Diagnóstico estratégico)",
+        ctaLabel: "Solicitar Análisis Ejecutivo en kikegallego.com →",
+      },
+      {
+        path: "/mapa-estrategico",
+        label: "Mapa Estratégico Tecnológico",
+        ctaLabel: "Ver Mapa Estratégico en kikegallego.com →",
+      },
+      {
+        path: "/direccion-tecnologica",
+        label: "Dirección Tecnológica (CTO Part-time)",
+        ctaLabel: "Conocer Dirección Tecnológica en kikegallego.com →",
+      },
+      {
+        path: "/consejero-de-cabecera",
+        label: "Consejero de Cabecera",
+        ctaLabel: "Ver Consejero de Cabecera en kikegallego.com →",
+      },
+      {
+        path: "/formacion",
+        label: "Formación para Equipos y Directivos",
+        ctaLabel: "Solicitar Formación en kikegallego.com →",
+      },
+      {
+        path: "/contacto",
+        label: "Contacto directo",
+        ctaLabel: "Hablar con Kike Gallego →",
+      },
+    ],
+  },
+  kigaldev: {
+    domain: "kigaldev.com",
+    subtitle: "Tecnología, IA aplicada, automatización y web",
+    publicBase: "https://kigaldev.com/recursos",
+    services: [
+      {
+        path: "/servicios/automatizacion-operaciones",
+        label: "Automatización de Operaciones e IA",
+        ctaLabel: "Ver Automatización de Operaciones en kigaldev.com →",
+      },
+      {
+        path: "/servicios/conversion-web",
+        label: "Web, CRO y Captación B2B",
+        ctaLabel: "Ver Conversión Web en kigaldev.com →",
+      },
+      {
+        path: "/recursos/checklist-automatizacion",
+        label: "Checklist de Automatización (Recurso)",
+        ctaLabel: "Abrir Checklist de Automatización en kigaldev.com →",
+      },
+      {
+        path: "/presupuesto",
+        label: "Calculadora / Solicitud de Presupuesto",
+        ctaLabel: "Calcular presupuesto en kigaldev.com →",
+      },
+      {
+        path: "/contacto",
+        label: "Contacto técnico Kigaldev",
+        ctaLabel: "Contactar con Kigaldev →",
+      },
+    ],
+  },
+};
+
+function recommendTargetSiteClient(title: string, notes = ""): BlogTargetSite {
+  const hay = `${title} ${notes}`.toLowerCase();
+  const strat = [
+    "empresas españolas",
+    "grandes compañías",
+    "pyme",
+    "pymes",
+    "estrateg",
+    "dirección",
+    "directivo",
+    "gerente",
+    "ceo",
+    "cto",
+    "madurez",
+    "competitividad",
+    "adopción",
+    "brecha",
+    "consejero",
+    "formación",
+    "presupuesto",
+    "%",
+  ].reduce((acc, k) => (hay.includes(k) ? acc + 2 : acc), 0);
+  const tech = [
+    "automatiz",
+    "onboarding",
+    "n8n",
+    "make.com",
+    "webhook",
+    "api",
+    "código",
+    "codigo",
+    "software",
+    "cro",
+    "landing",
+    "claude",
+    "openai",
+    "gemini",
+    "ollama",
+    "qwen",
+    "workflow",
+  ].reduce((acc, k) => (hay.includes(k) ? acc + 2 : acc), 0);
+  return strat > tech ? "kikegallego" : "kigaldev";
+}
 
 function isN8nAutomationIdea(project: ContentProject): boolean {
   const origin = (project.source_origin || "").toLowerCase();
@@ -45,6 +173,7 @@ interface Step1BlogArticleProps {
   instructions: string;
   onChangeInstructions: (v: string) => void;
   onChangeArticle: (next: BlogArticlePayload) => void;
+  onSelectTargetSite: (site: BlogTargetSite, nextArticle: BlogArticlePayload, nextUrl: string) => void;
   onChangeSlug: (slug: string) => void;
   onChangeUrl: (url: string) => void;
   onGenerate: () => void;
@@ -69,6 +198,7 @@ export function Step1BlogArticle({
   instructions,
   onChangeInstructions,
   onChangeArticle,
+  onSelectTargetSite,
   onChangeSlug,
   onChangeUrl,
   onGenerate,
@@ -83,6 +213,41 @@ export function Step1BlogArticle({
   const [ideaSearch, setIdeaSearch] = useState("");
   const [manualTitle, setManualTitle] = useState("");
   const [manualNotes, setManualNotes] = useState("");
+
+  const recommendedSite = useMemo(
+    () =>
+      recommendTargetSiteClient(
+        activeProject?.working_title || article.title || "",
+        activeProject?.context_notes || ""
+      ),
+    [activeProject, article.title]
+  );
+  const activeSite: BlogTargetSite = article.target_site ?? recommendedSite;
+  const siteCatalog = SITE_SERVICES[activeSite];
+  const faqs = article.faq_items ?? [];
+
+  const bodyText = article.body_markdown ?? "";
+  const liveWordCount = bodyText.trim() ? bodyText.trim().split(/\s+/).length : 0;
+  const liveAnswerWords = (article.answer_first ?? "").trim()
+    ? (article.answer_first ?? "").trim().split(/\s+/).length
+    : 0;
+  const liveH2Count = (bodyText.match(/^##\s+/gm) || []).length;
+  const liveHasCta = /\/servicios|\/contacto|\/analisis-ejecutivo|\/mapa-estrategico|\/direccion-tecnologica|\/consejero-de-cabecera|\/formacion|kikegallego\.com|kigaldev\.com/i.test(
+    bodyText
+  );
+  const liveHasFaqInBody = /preguntas frecuentes|###\s+¿/i.test(bodyText);
+
+  const checks = {
+    seo_title_ok: (article.seo_title ?? "").trim().length >= 10 && (article.seo_title ?? "").trim().length <= 65,
+    answer_first_ok: liveAnswerWords >= 25 && liveAnswerWords <= 75,
+    min_words_ok: liveWordCount >= 500,
+    structure_ok: liveH2Count >= 3 && liveWordCount >= 500,
+    cta_ok: liveHasCta,
+    faq_ok: faqs.length >= 2 && liveHasFaqInBody,
+  };
+  const liveSeoScore = Math.round(
+    (Object.values(checks).filter(Boolean).length / Object.values(checks).length) * 100
+  );
 
   const n8nIdeas = useMemo(() => projects.filter(isN8nAutomationIdea), [projects]);
 
@@ -109,12 +274,100 @@ export function Step1BlogArticle({
     }
   };
 
-  const seoScore = article.seo_score;
-  const checks = seoScore?.checks ?? {};
-  const faqs = article.faq_items ?? [];
-
   const updateField = <K extends keyof BlogArticlePayload>(key: K, val: BlogArticlePayload[K]) => {
     onChangeArticle({ ...article, [key]: val });
+  };
+
+  const handlePickSite = (site: BlogTargetSite) => {
+    const cfg = SITE_SERVICES[site];
+    const defaultSrv = cfg.services[0];
+    const slug = articleSlug || article.slug || "articulo";
+    const nextUrl = `${cfg.publicBase}/${slug}`;
+    const nextArticle: BlogArticlePayload = {
+      ...article,
+      target_site: site,
+      target_site_reason:
+        site === recommendedSite
+          ? `Recomendado para esta temática (${cfg.subtitle}).`
+          : `Elegido manualmente: ${cfg.domain}.`,
+      servicio_relacionado: defaultSrv.path,
+      cta_label: defaultSrv.ctaLabel,
+      cta_url: `https://${cfg.domain}${defaultSrv.path}`,
+    };
+    onSelectTargetSite(site, nextArticle, nextUrl);
+  };
+
+  const handleSelectServiceCta = (servicePath: string) => {
+    const found = siteCatalog.services.find((s) => s.path === servicePath) || siteCatalog.services[0];
+    const fullCtaUrl = `https://${siteCatalog.domain}${found.path}`;
+    onChangeArticle({
+      ...article,
+      servicio_relacionado: found.path,
+      cta_label: found.ctaLabel,
+      cta_url: fullCtaUrl,
+    });
+  };
+
+  const handleSyncCtaIntoBody = () => {
+    const found =
+      siteCatalog.services.find((s) => s.path === article.servicio_relacionado) ||
+      siteCatalog.services[0];
+    const fullCtaUrl = `https://${siteCatalog.domain}${found.path}`;
+    const ctaTitle =
+      activeSite === "kikegallego"
+        ? "Da el siguiente paso con criterio directivo"
+        : "¿Quieres implantar esto en tu empresa?";
+    const ctaBlock = [
+      "---",
+      "",
+      `## ${ctaTitle}`,
+      "",
+      `Si quieres aplicar este enfoque en tu empresa con una hoja de ruta clara y medible, puedes revisar nuestro servicio de **${found.label}** o contarnos tu situación actual.`,
+      "",
+      `**[${found.ctaLabel}](${fullCtaUrl})** · También puedes **[contactar directamente](/contacto)**.`,
+    ].join("\n");
+
+    // Strip any previous CTA heading we generated before re-inserting cleanly before FAQ
+    let cleaned = bodyText
+      .replace(/\n*---\n+##\s+(?:Da el siguiente paso con criterio directivo|¿Quieres implantar esto en tu empresa\?)[\s\S]*?(?=\n+##\s+Preguntas frecuentes|$)/gi, "")
+      .trim();
+
+    const faqMatch = cleaned.match(/\n*---\n+##\s+Preguntas frecuentes\b|\n+##\s+Preguntas frecuentes\b/i);
+    if (faqMatch && faqMatch.index !== undefined) {
+      const idx = faqMatch.index;
+      cleaned = `${cleaned.slice(0, idx).trim()}\n\n${ctaBlock}\n\n${cleaned.slice(idx).trim()}`;
+    } else {
+      cleaned = `${cleaned}\n\n${ctaBlock}`.trim();
+    }
+    onChangeArticle({
+      ...article,
+      servicio_relacionado: found.path,
+      cta_label: found.ctaLabel,
+      cta_url: fullCtaUrl,
+      body_markdown: cleaned,
+    });
+  };
+
+  const handleSyncFaqsIntoBody = (nextFaqs = faqs) => {
+    const valid = nextFaqs.filter((f) => f.question.trim() && f.answer.trim());
+    if (valid.length === 0) return;
+    const faqSection = [
+      "---",
+      "",
+      "## Preguntas frecuentes",
+      "",
+      ...valid.map((f) => `### ${f.question.trim()}\n\n${f.answer.trim()}\n`),
+    ].join("\n");
+
+    const cleaned = bodyText
+      .replace(/(?:\n*---\n+)?\n*##\s+Preguntas frecuentes[\s\S]*$/i, "")
+      .trim();
+    const updatedBody = cleaned ? `${cleaned}\n\n${faqSection}`.trim() : faqSection.trim();
+    onChangeArticle({
+      ...article,
+      faq_items: valid,
+      body_markdown: updatedBody,
+    });
   };
 
   return (
@@ -349,6 +602,68 @@ export function Step1BlogArticle({
         )}
       </div>
 
+      {/* Destination Website Picker (kikegallego.com vs kigaldev.com) */}
+      <div className="rounded-2xl border border-slate-700/80 bg-slate-900/90 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+              Web donde se publicará este artículo
+            </span>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Los temas <strong>estratégicos y directivos</strong> van a <code className="text-amber-300">kikegallego.com</code>; los de <strong>tecnología, automatización e IA</strong> van a <code className="text-cyan-300">kigaldev.com</code>.
+            </p>
+          </div>
+          {article.target_site_reason && (
+            <span className="text-[11px] text-slate-300 bg-slate-800/80 border border-slate-700 px-2.5 py-1 rounded-full">
+              {article.target_site_reason}
+            </span>
+          )}
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-2.5">
+          {(["kikegallego", "kigaldev"] as const).map((siteKey) => {
+            const cfg = SITE_SERVICES[siteKey];
+            const isSelected = activeSite === siteKey;
+            const isRecommended = recommendedSite === siteKey;
+            return (
+              <button
+                key={siteKey}
+                type="button"
+                onClick={() => handlePickSite(siteKey)}
+                className={`rounded-xl border p-3.5 text-left transition flex items-start justify-between gap-3 ${
+                  isSelected
+                    ? siteKey === "kikegallego"
+                      ? "border-amber-400 bg-amber-500/15 text-white shadow"
+                      : "border-cyan-400 bg-cyan-500/15 text-white shadow"
+                    : "border-slate-700 bg-[#050811] text-slate-300 hover:border-slate-500"
+                }`}
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-extrabold">{cfg.domain}</span>
+                    {isRecommended && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-bold">
+                        ✨ Recomendada
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-300 mt-1">{cfg.subtitle}</p>
+                </div>
+                <span
+                  className={`mt-0.5 h-4 w-4 rounded-full border-2 shrink-0 ${
+                    isSelected
+                      ? siteKey === "kikegallego"
+                        ? "border-amber-400 bg-amber-400"
+                        : "border-cyan-400 bg-cyan-400"
+                      : "border-slate-600"
+                  }`}
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Header + AI Generation Box */}
       <div className="rounded-2xl border border-slate-700/80 bg-slate-900/85 p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -396,14 +711,15 @@ export function Step1BlogArticle({
         {/* Simple Traffic-Light SEO / GEO / AEO Strip */}
         <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
           <span className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 font-bold text-white">
-            Nota SEO/GEO: {seoScore?.score ?? 0}%
+            Nota SEO/GEO: {liveSeoScore}%
           </span>
           {[
+            { label: `${liveWordCount}/500+ palabras`, ok: checks.min_words_ok },
             { label: "Título Google", ok: checks.seo_title_ok },
-            { label: "Respuesta rápida IA (AEO)", ok: checks.answer_first_ok },
-            { label: "Palabra clave", ok: checks.keyword_ok },
+            { label: "Respuesta IA (AEO)", ok: checks.answer_first_ok },
             { label: "Estructura H2", ok: checks.structure_ok },
-            { label: "Preguntas FAQ", ok: checks.faq_ok },
+            { label: "CTA a servicios", ok: checks.cta_ok },
+            { label: "FAQs en el artículo", ok: checks.faq_ok },
           ].map((item) => (
             <span
               key={item.label}
@@ -457,61 +773,176 @@ export function Step1BlogArticle({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-200">
-                3. Contenido del Artículo ({seoScore?.word_count ?? 0} palabras)
-              </label>
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-slate-200">
+                  3. Contenido del Artículo ({liveWordCount} palabras)
+                </label>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                    liveWordCount >= 500
+                      ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-300"
+                      : "bg-amber-500/15 border-amber-400/40 text-amber-300"
+                  }`}
+                >
+                  {liveWordCount >= 500 ? "✓ Mín. 500 pal OK" : "Faltan palabras (mín. 500)"}
+                </span>
+              </div>
               <div className="inline-flex rounded-lg border border-slate-700 bg-[#050811] p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setPreviewMode(false)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition ${
-                    !previewMode ? "bg-cyan-500 text-slate-950" : "text-slate-300"
+                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-md font-semibold transition ${
+                    !previewMode ? "bg-cyan-500 text-slate-950" : "text-slate-300 hover:text-white"
                   }`}
                 >
-                  <Pencil className="w-3 h-3" /> Editar
+                  <Pencil className="w-3 h-3" /> Editar Markdown
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewMode(true)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition ${
-                    previewMode ? "bg-cyan-500 text-slate-950" : "text-slate-300"
+                  className={`inline-flex items-center gap-1 px-3 py-1 rounded-md font-semibold transition ${
+                    previewMode ? "bg-amber-400 text-slate-950" : "text-slate-300 hover:text-white"
                   }`}
                 >
-                  <Eye className="w-3 h-3" /> Vista lectura
+                  <Eye className="w-3 h-3" /> Vista lectura (Web)
                 </button>
               </div>
             </div>
 
             {previewMode ? (
-              <div className="rounded-xl border border-slate-700 bg-[#050811] p-4 max-h-[420px] overflow-y-auto space-y-3 text-sm text-slate-200 leading-relaxed whitespace-pre-wrap">
-                {article.body_markdown || "Pulsa 'Redactar Artículo con IA' para generar el contenido."}
-              </div>
+              <BlogArticleReaderPreview
+                title={article.title ?? activeProject?.working_title ?? ""}
+                answerFirst={article.answer_first ?? ""}
+                bodyMarkdown={bodyText}
+                coverImageUrl={article.cover_image_url}
+                targetSite={activeSite}
+                wordCount={liveWordCount}
+                ctaLabel={article.cta_label}
+                ctaUrl={article.cta_url}
+                pubDate={article.date}
+              />
             ) : (
               <textarea
-                rows={14}
-                value={article.body_markdown ?? ""}
+                rows={16}
+                value={bodyText}
                 onChange={(e) => updateField("body_markdown", e.target.value)}
-                placeholder="Aquí aparecerá tu artículo con títulos ##, listas y pasos prácticos..."
-                className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-3 text-sm text-slate-100 leading-relaxed focus:outline-none focus:border-cyan-400"
+                placeholder="Aquí aparecerá tu artículo con títulos ##, listas, CTA a servicios y Preguntas Frecuentes..."
+                className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3.5 py-3 text-sm font-mono text-slate-100 leading-relaxed focus:outline-none focus:border-cyan-400"
               />
             )}
           </div>
 
-          {faqs.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-slate-800">
-              <span className="text-xs font-bold text-slate-200">
-                Preguntas Frecuentes incluidas ({faqs.length})
+          {/* Service CTA Builder (embedded directly into article) */}
+          <div className="rounded-xl border border-amber-500/35 bg-amber-950/15 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
+                <Link2 className="w-3.5 h-3.5" />
+                CTA hacia tus Servicios en {siteCatalog.domain}
               </span>
+              <span className="text-[11px] text-slate-400">
+                {liveHasCta ? "✓ Incluido en el contenido" : "Pulsa Insertar para añadirlo al texto"}
+              </span>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <select
+                value={article.servicio_relacionado || siteCatalog.services[0].path}
+                onChange={(e) => handleSelectServiceCta(e.target.value)}
+                className="flex-1 rounded-lg bg-[#050811] border border-slate-700 px-3 py-2 text-xs text-white"
+              >
+                {siteCatalog.services.map((srv) => (
+                  <option key={srv.path} value={srv.path}>
+                    {srv.label} ({srv.path})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleSyncCtaIntoBody}
+                className="px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition shrink-0"
+              >
+                Insertar / Actualizar CTA en el artículo
+              </button>
+            </div>
+          </div>
+
+          {/* Editable FAQs + Sync into article body */}
+          <div className="space-y-3 pt-2 border-t border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-bold text-slate-200">
+                  Preguntas Frecuentes incluidas ({faqs.length})
+                </span>
+                <p className="text-[11px] text-slate-400">
+                  {liveHasFaqInBody
+                    ? "✓ Ya están incluidas dentro del texto del artículo."
+                    : "Pulsa 'Incluir en el artículo' para insertarlas dentro del texto."}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateField("faq_items", [
+                      ...faqs,
+                      { question: "¿Nueva pregunta frecuente?", answer: "Respuesta clara y directa." },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Añadir FAQ
+                </button>
+                <button
+                  type="button"
+                  disabled={faqs.length === 0}
+                  onClick={() => handleSyncFaqsIntoBody()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-bold disabled:opacity-50"
+                >
+                  Sincronizar FAQs dentro del artículo
+                </button>
+              </div>
+            </div>
+
+            {faqs.length > 0 && (
               <div className="space-y-2">
                 {faqs.map((f, i) => (
-                  <div key={i} className="rounded-xl bg-[#050811] border border-slate-700/80 p-3 space-y-1">
-                    <p className="text-xs font-bold text-cyan-200">{f.question}</p>
-                    <p className="text-xs text-slate-300">{f.answer}</p>
+                  <div key={i} className="rounded-xl bg-[#050811] border border-slate-700/80 p-3 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={f.question}
+                        onChange={(e) => {
+                          const next = faqs.map((item, idx) =>
+                            idx === i ? { ...item, question: e.target.value } : item
+                          );
+                          updateField("faq_items", next);
+                        }}
+                        className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-bold text-cyan-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => updateField("faq_items", faqs.filter((_, idx) => idx !== i))}
+                        title="Eliminar pregunta"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={f.answer}
+                      onChange={(e) => {
+                        const next = faqs.map((item, idx) =>
+                          idx === i ? { ...item, answer: e.target.value } : item
+                        );
+                        updateField("faq_items", next);
+                      }}
+                      className="w-full rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-200"
+                    />
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Right: SEO fields, Cover Image, Publish Actions (4 cols) */}

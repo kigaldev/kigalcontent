@@ -59,13 +59,47 @@ def test_seven_step_campaign_kit_generation_and_constraints() -> None:
             final_kit = client.get(f"/api/v1/projects/{pid}/campaign-kit").json()
             article_url = final_kit["article_url"]
 
-            # Step 1: Article + kigaldevWeb YAML formatting
+            # Step 1: Article + >= 500 words + embedded CTA + FAQs without duplication
             art = final_kit["article_payload"]
             assert art["seo_score"]["score"] > 0
+            assert art["seo_score"]["word_count"] >= 500
+            assert len(art["body_markdown"].split()) >= 500
+            assert "## Preguntas frecuentes" in art["body_markdown"]
+            assert "/servicios" in art["body_markdown"] or "/contacto" in art["body_markdown"]
             md = build_kigaldev_markdown(art)
             assert "seoTitle:" in md
             assert "answerFirst:" in md
             assert "servicioRelacionado:" in md
+            assert md.lower().count("## preguntas frecuentes") == 1
+
+            # Strategic topic should auto-recommend kikegallego.com & strategic service CTA
+            strat_proj = client.post(
+                "/api/v1/projects",
+                json={
+                    "working_title": "Uso de inteligencia artificial en empresas españolas: 70% grandes compañías vs 30% pymes",
+                    "target_duration": "STANDARD_SHORT",
+                    "conversion_goal": "EMAIL_LEAD_CAPTURE",
+                    "tam_classification": "CORE_80",
+                    "impact": 9.0,
+                    "confidence": 8.5,
+                    "ease": 8.0,
+                    "target_platforms": ["LinkedIn"],
+                    "auto_generate_script": False,
+                },
+            ).json()
+            try:
+                strat_gen = client.post(
+                    f"/api/v1/projects/{strat_proj['id']}/campaign-kit/generate",
+                    json={"step": "article"},
+                )
+                assert strat_gen.status_code == 200, strat_gen.text
+                strat_kit = strat_gen.json()["kit"]
+                assert strat_kit["article_payload"]["target_site"] == "kikegallego"
+                assert strat_kit["article_url"].startswith("https://kikegallego.com/")
+                assert "kikegallego.com" in strat_kit["article_payload"]["body_markdown"]
+                assert len(strat_kit["article_payload"]["body_markdown"].split()) >= 500
+            finally:
+                client.delete(f"/api/v1/projects/{strat_proj['id']}")
 
             # Step 2: LinkedIn includes link to blog article
             li = final_kit["linkedin_payload"]

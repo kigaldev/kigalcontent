@@ -24,6 +24,8 @@ from app.schemas.contracts import (
 )
 from app.services.email_gmb_connectors import publish_gmb_update, send_brevo_email_campaign
 from app.services.llm.campaign_kit_generator import (
+    SITE_PROFILES,
+    compute_seo_aeo_score,
     generate_campaign_step_task,
     render_email_html,
     slugify_blog,
@@ -148,7 +150,9 @@ async def update_campaign_kit(
     if body.article_status is not None:
         kit.article_status = body.article_status.strip().upper()
     if body.article_payload is not None:
-        kit.article_payload = body.article_payload
+        art_upd = dict(body.article_payload)
+        art_upd["seo_score"] = compute_seo_aeo_score(art_upd)
+        kit.article_payload = art_upd
     if body.linkedin_payload is not None:
         kit.linkedin_payload = body.linkedin_payload
     if body.reels_payload is not None:
@@ -211,6 +215,7 @@ async def generate_campaign_kit_step(
         slide_count=body.slide_count,
         twitter_mode=body.twitter_mode,
         thread_count=body.thread_count,
+        target_site=body.target_site,
     )
 
     if body.step == "article":
@@ -218,9 +223,14 @@ async def generate_campaign_kit_step(
         new_slug = slugify_blog(str(generated.get("slug") or kit.article_slug or project.working_title))
         kit.article_slug = new_slug
         if kit.article_status != "PUBLISHED":
-            _, urn, _, acc_name = await resolve_effective_social_credential(db, "website_blog")
-            cfg = parse_website_blog_config(urn, acc_name)
-            kit.article_url = f"{cfg['public_base']}/{new_slug}"
+            art_site = str(generated.get("target_site") or "")
+            if art_site == "kikegallego":
+                base_url = SITE_PROFILES["kikegallego"]["public_base"]
+            else:
+                _, urn, _, acc_name = await resolve_effective_social_credential(db, "website_blog")
+                cfg = parse_website_blog_config(urn, acc_name)
+                base_url = cfg["public_base"]
+            kit.article_url = f"{base_url}/{new_slug}"
             _propagate_article_url(kit, kit.article_url)
     elif body.step == "linkedin":
         kit.linkedin_payload = generated
@@ -267,6 +277,7 @@ async def publish_campaign_blog_endpoint(
             credential_account_name=acc_name,
             mode_override=body.mode_override,
             commit_message=body.commit_message,
+            target_site=body.target_site,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

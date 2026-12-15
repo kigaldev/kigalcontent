@@ -1188,11 +1188,13 @@ class CampaignStepGenerateRequest(BaseModel):
     slide_count: int = Field(default=7, ge=5, le=10)
     twitter_mode: Literal["single", "thread"] = "thread"
     thread_count: int = Field(default=3, ge=2, le=3)
+    target_site: Literal["kigaldev", "kikegallego"] | None = None
 
 
 class PublishBlogWebRequest(BaseModel):
     mode_override: str | None = None
     commit_message: str | None = None
+    target_site: Literal["kigaldev", "kikegallego"] | None = None
 
 
 class PublishBlogWebResponse(BaseModel):

@@ -49,7 +49,7 @@ def build_kigaldev_markdown(article: dict[str, Any], cover_public_path: str | No
     if cover_public_path:
         parts.append(f"![{title}]({cover_public_path})\n")
     parts.append(body)
-    if faqs:
+    if faqs and "preguntas frecuentes" not in body.lower():
         faq_lines = ["\n\n---\n\n## Preguntas frecuentes\n"]
         for item in faqs:
             if not isinstance(item, dict):
@@ -139,6 +139,7 @@ async def publish_blog_article(
     credential_account_name: str | None = None,
     mode_override: str | None = None,
     commit_message: str | None = None,
+    target_site: str | None = None,
 ) -> dict[str, Any]:
     """Publish a Markdown blog article directly to kigaldevWeb (GitHub -> Vercel), WordPress, or Webhook."""
     clean_slug = slugify_blog(slug or str(article.get("title") or "articulo"))
@@ -147,6 +148,7 @@ async def publish_blog_article(
 
     cfg = parse_website_blog_config(credential_urn, credential_account_name)
     mode = (mode_override or cfg["mode"]).lower()
+    effective_site = (target_site or str(article.get("target_site") or "")).strip().lower()
     token = (credential_token or "").strip()
 
     if not token:
@@ -159,6 +161,11 @@ async def publish_blog_article(
 
     if mode == "github_markdown":
         repo = cfg["repo"]
+        if effective_site == "kikegallego" and "kigaldevweb" in repo.lower():
+            raise ValueError(
+                "Este artículo está dirigido a kikegallego.com, pero ahora mismo tienes conectado el repo "
+                "kigaldev/kigaldevWeb (kigaldev.com). Descarga el archivo .md con 1 clic o cambia el artículo a kigaldev.com para subirlo automáticamente."
+            )
         branch = cfg["branch"]
         blog_dir = cfg["blog_dir"]
         async with httpx.AsyncClient(timeout=30.0) as client:
