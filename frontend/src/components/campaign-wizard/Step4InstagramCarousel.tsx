@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Copy, Download, Instagram, Layers, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Check, Copy, Download, Instagram, Layers, Plus, Sparkles, Terminal, Trash2 } from "lucide-react";
+import type { InspirationReferenceItem } from "@/lib/api";
 import {
   detectSpanishSlop,
   hasAbruptCutoff,
@@ -13,6 +14,9 @@ import { StepQualityBar } from "./StepQualityBar";
 interface Step4InstagramCarouselProps {
   carousel: CarouselPayload;
   articleUrl?: string;
+  inspirations?: InspirationReferenceItem[];
+  selectedInspirationIds?: string[];
+  onToggleInspiration?: (id: string) => void;
   generating: boolean;
   copiedKey: string | null;
   instructions: string;
@@ -20,6 +24,7 @@ interface Step4InstagramCarouselProps {
   onChangeCarousel: (next: CarouselPayload) => void;
   onGenerate: () => void;
   onCopy: (key: string, text: string, label: string) => void;
+  onCopyDesignPrompt?: () => void;
 }
 
 function renderSlidePngDataUrl(
@@ -98,6 +103,9 @@ function renderSlidePngDataUrl(
 export function Step4InstagramCarousel({
   carousel,
   articleUrl = "",
+  inspirations = [],
+  selectedInspirationIds = [],
+  onToggleInspiration,
   generating,
   copiedKey,
   instructions,
@@ -105,6 +113,7 @@ export function Step4InstagramCarousel({
   onChangeCarousel,
   onGenerate,
   onCopy,
+  onCopyDesignPrompt,
 }: Step4InstagramCarouselProps) {
   const slides = carousel.slides ?? [];
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
@@ -448,6 +457,55 @@ export function Step4InstagramCarousel({
                 Copiar Caption + Hashtags Listos para Instagram
               </button>
             </div>
+
+            {onCopyDesignPrompt && (
+              <div className="rounded-xl border border-violet-500/40 bg-[#050811] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-violet-200 flex items-center gap-1.5">
+                    <Terminal className="w-3.5 h-3.5 text-violet-400" />
+                    Diseño Editorial 1080×1350 (Claude Code / Codex)
+                  </span>
+                  <span className="text-[10px] font-bold text-violet-300">
+                    3 Agentes
+                  </span>
+                </div>
+
+                {inspirations.length > 0 && onToggleInspiration && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {inspirations.slice(0, 6).map((item) => {
+                      const active = selectedInspirationIds.includes(item.id);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => onToggleInspiration(item.id)}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                            active
+                              ? "border-cyan-400 bg-cyan-500/20 text-cyan-100"
+                              : "border-slate-700 bg-slate-900 text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          {active ? "✓ " : ""}{item.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onCopyDesignPrompt}
+                  className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-white font-bold text-xs transition"
+                >
+                  {copiedKey === "step4-design-prompt" ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  Copiar Prompt de Diseño 1080×1350
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

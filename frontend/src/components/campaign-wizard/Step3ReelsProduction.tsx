@@ -12,17 +12,19 @@ import {
   Tv,
   Upload,
 } from "lucide-react";
-import { apiClient, getApiBaseUrl } from "@/lib/api";
+import { apiClient, getApiBaseUrl, type InspirationReferenceItem } from "@/lib/api";
 import {
   detectSpanishSlop,
   estimateSpeechSeconds,
   hasAbruptCutoff,
+  inferSiteLabel,
 } from "@/lib/copyQuality";
 import {
   buildExternalReelEditPrompt,
   type VideoEditEngineOption,
 } from "@/lib/externalAiPrompts";
 import type { ReelItemPayload } from "@/types/engine";
+import { ReelSafeZonePreview } from "./ReelSafeZonePreview";
 import { StepQualityBar } from "./StepQualityBar";
 
 interface Step3ReelsProductionProps {
@@ -31,7 +33,11 @@ interface Step3ReelsProductionProps {
   assetCode?: string;
   creatorName?: string;
   niche?: string;
+  articleUrl?: string;
   reels: ReelItemPayload[];
+  inspirations?: InspirationReferenceItem[];
+  selectedInspirationIds?: string[];
+  onToggleInspiration?: (id: string) => void;
   generating: boolean;
   copiedKey: string | null;
   instructions: string;
@@ -49,7 +55,11 @@ export function Step3ReelsProduction({
   assetCode = "REEL",
   creatorName = "Kike Gallego",
   niche = "Automatización e IA aplicada a pymes",
+  articleUrl = "",
   reels,
+  inspirations = [],
+  selectedInspirationIds = [],
+  onToggleInspiration,
   generating,
   copiedKey,
   instructions,
@@ -60,6 +70,10 @@ export function Step3ReelsProduction({
   onCopy,
   onToast,
 }: Step3ReelsProductionProps) {
+  const siteInfo = inferSiteLabel(articleUrl);
+  const selectedInspirations = inspirations.filter((item) =>
+    selectedInspirationIds.includes(item.id)
+  );
   const [activeIdx, setActiveIdx] = useState(0);
   const [scriptPreviewMode, setScriptPreviewMode] = useState(false);
   const [copyPlatform, setCopyPlatform] = useState<"instagram" | "tiktok" | "youtube">("instagram");
@@ -389,8 +403,10 @@ export function Step3ReelsProduction({
             )}
           </div>
 
-          {/* Right: External AI Video Edit Prompt + Optional Preview + Social Captions (5 cols) */}
+          {/* Right: 9:16 Safe Zone Preview + External AI Video Edit Prompt + Social Captions (5 cols) */}
           <div className="lg:col-span-5 space-y-4">
+            <ReelSafeZonePreview reel={currentReel} handle={siteInfo.handle} />
+
             <div className="rounded-2xl border border-violet-500/45 bg-slate-900/90 p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-sm font-bold text-white flex items-center gap-2">
@@ -402,8 +418,35 @@ export function Step3ReelsProduction({
                 </span>
               </div>
               <p className="text-xs text-slate-300">
-                Elige el motor de edición y copia el prompt completo (con agentes, skills y zonas seguras 9:16) para producir el Reel en local con Claude Code o Codex.
+                Elige motor de edición y estilo del Banco de Inspiración para copiar el prompt completo hacia Claude Code o Codex.
               </p>
+
+              {inspirations.length > 0 && onToggleInspiration && (
+                <div className="space-y-1.5 rounded-xl border border-slate-800 bg-[#050811] p-2.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                    Inspiración inyectada ({selectedInspirations.length})
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {inspirations.slice(0, 6).map((item) => {
+                      const active = selectedInspirationIds.includes(item.id);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => onToggleInspiration(item.id)}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition ${
+                            active
+                              ? "border-cyan-400 bg-cyan-500/20 text-cyan-100"
+                              : "border-slate-700 bg-slate-900 text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          {active ? "✓ " : ""}{item.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-1.5">
                 {(
@@ -440,6 +483,8 @@ export function Step3ReelsProduction({
                       creatorName,
                       niche,
                       engine: videoEngine,
+                      inspirations: selectedInspirations,
+                      siteDomain: siteInfo.domain,
                     }),
                     "Prompt multiagente de vídeo para Claude Code / Codex"
                   )

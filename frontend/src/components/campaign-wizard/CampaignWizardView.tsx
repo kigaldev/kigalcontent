@@ -7,18 +7,25 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ClipboardPaste,
   Copy,
+  FileDown,
   RefreshCw,
   Save,
   Sparkles,
+  Terminal,
   Zap,
 } from "lucide-react";
-import { apiClient } from "@/lib/api";
-import { buildExternalStepPrompt } from "@/lib/externalAiPrompts";
+import { apiClient, type InspirationReferenceItem } from "@/lib/api";
+import {
+  buildExternalStepPrompt,
+  buildFullCampaignBriefMarkdown,
+} from "@/lib/externalAiPrompts";
 import { useEngineStore } from "@/store/useEngineStore";
 import type { CreatorModalTab } from "@/components/ProfileBubbleMenu";
 import { TeleprompterModal } from "@/components/TeleprompterModal";
 import type { BlogArticlePayload, BlogTargetSite, CampaignKit, CampaignStepId, ContentProject, ReelItemPayload, TwoColumnScriptBlock } from "@/types/engine";
+import { ImportImprovedResultModal } from "./ImportImprovedResultModal";
 import { Step1BlogArticle } from "./Step1BlogArticle";
 import { Step2LinkedInAdapt } from "./Step2LinkedInAdapt";
 import { Step3ReelsProduction } from "./Step3ReelsProduction";
@@ -89,6 +96,9 @@ export function CampaignWizardView({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [twitterMode, setTwitterMode] = useState<"single" | "thread">("thread");
   const [twitterThreadCount, setTwitterThreadCount] = useState<2 | 3>(3);
+  const [inspirations, setInspirations] = useState<InspirationReferenceItem[]>([]);
+  const [selectedInspirationIds, setSelectedInspirationIds] = useState<string[]>([]);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [instructionsMap, setInstructionsMap] = useState<Record<CampaignStepId, string>>({
     article: "",
     linkedin: "",
@@ -127,6 +137,36 @@ export function CampaignWizardView({
   useEffect(() => {
     void loadKit();
   }, [loadKit]);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .listInspiration()
+      .then((res) => {
+        if (!active) return;
+        const list = res.items || [];
+        setInspirations(list);
+        setSelectedInspirationIds(
+          list.filter((item) => item.apply_to_future).map((item) => item.id)
+        );
+      })
+      .catch(() => {
+        // optional inspiration bank
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleInspiration = (id: string) => {
+    setSelectedInspirationIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const selectedInspirations = inspirations.filter((item) =>
+    selectedInspirationIds.includes(item.id)
+  );
 
   const handleCopy = async (key: string, text: string, label: string) => {
     try {
@@ -414,6 +454,35 @@ export function CampaignWizardView({
     ].join("\n");
   };
 
+  const handleDownloadFullBrief = () => {
+    if (!kit) return;
+    const md = buildFullCampaignBriefMarkdown({
+      kit,
+      projectTitle: activeProject?.working_title || "Campaña KigalContent",
+      assetCode: activeProject?.asset_code || "KC",
+      creatorName,
+      niche: creatorNiche,
+      icp: creatorIcp,
+      inspirations: selectedInspirations,
+    });
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${kit.article_slug || "campana"}-brief-8-pasos.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("success", "Brief completo de los 8 pasos descargado (.md).");
+  };
+
+  const handleApplyImportedResult = (patch: Partial<CampaignKit>, summary: string) => {
+    if (!kit) return;
+    const nextKit: CampaignKit = { ...kit, ...patch };
+    setKit(nextKit);
+    void handleSaveKit(nextKit);
+    showToast("success", summary);
+  };
+
   const handleDownloadMarkdown = () => {
     if (!kit) return;
     const md = buildCurrentArticleMarkdown();
@@ -501,22 +570,81 @@ export function CampaignWizardView({
                   icp: creatorIcp,
                   twitterMode,
                   threadCount: twitterThreadCount,
+                  intent: "improve",
+                  inspirations: selectedInspirations,
                 });
                 void handleCopy(
-                  `ext-step-${activeStep.id}`,
+                  `ext-improve-${activeStep.id}`,
                   promptText,
-                  `Prompt con agentes y skills (Paso ${activeStep.num})`
+                  `Prompt para mejorar borrador en Claude / ChatGPT (Paso ${activeStep.num})`
                 );
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 text-violet-200 font-bold text-xs transition disabled:opacity-50"
-              title="Copia un prompt con agentes, skills y herramientas para usarlo en tu cuenta gratuita/web de Claude, ChatGPT, Gemini o Codex"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 font-bold text-xs transition disabled:opacity-50"
+              title="Copia el borrador actual con reglas Anti-Slop para pulirlo en tu chat de Claude, ChatGPT o Gemini y pegarlo de vuelta"
             >
-              {copiedKey === `ext-step-${activeStep.id}` ? (
+              {copiedKey === `ext-improve-${activeStep.id}` ? (
                 <Check className="w-3.5 h-3.5 text-emerald-400" />
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}
-              Prompt Claude / ChatGPT / Codex
+              Mejorar en Claude / ChatGPT
+            </button>
+
+            <button
+              type="button"
+              disabled={!kit}
+              onClick={() => {
+                if (!kit) return;
+                const promptText = buildExternalStepPrompt({
+                  step: activeStep.id,
+                  kit,
+                  projectTitle: activeProject?.working_title || "Campaña KigalContent",
+                  assetCode: activeProject?.asset_code || "KC",
+                  creatorName,
+                  niche: creatorNiche,
+                  icp: creatorIcp,
+                  twitterMode,
+                  threadCount: twitterThreadCount,
+                  intent: "execute",
+                  inspirations: selectedInspirations,
+                });
+                void handleCopy(
+                  `ext-exec-${activeStep.id}`,
+                  promptText,
+                  `Prompt multiagente de ejecución para Claude Code / Codex (Paso ${activeStep.num})`
+                );
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 text-violet-200 font-bold text-xs transition disabled:opacity-50"
+              title="Copia instrucciones completas con agentes, skills, repositorio local y referencias de inspiración"
+            >
+              {copiedKey === `ext-exec-${activeStep.id}` ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <Terminal className="w-3.5 h-3.5" />
+              )}
+              Ejecutar en Claude Code / Codex
+            </button>
+
+            <button
+              type="button"
+              disabled={!kit}
+              onClick={() => setIsImportModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-600 bg-slate-800 hover:border-cyan-400 text-slate-100 font-bold text-xs transition disabled:opacity-50"
+              title="Pega lo que te devolvió Claude, ChatGPT, Gemini o Codex para actualizar este paso"
+            >
+              <ClipboardPaste className="w-3.5 h-3.5 text-cyan-300" />
+              Pegar Mejorado
+            </button>
+
+            <button
+              type="button"
+              disabled={!kit}
+              onClick={handleDownloadFullBrief}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-600 bg-slate-800 hover:border-amber-400 text-slate-200 font-bold text-xs transition disabled:opacity-50"
+              title="Descarga toda la campaña (Pasos 1 al 8 + Inspiración) en un único archivo .md"
+            >
+              <FileDown className="w-3.5 h-3.5 text-amber-300" />
+              Brief (.md)
             </button>
 
             <button
@@ -526,7 +654,7 @@ export function CampaignWizardView({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-bold text-xs transition shadow disabled:opacity-60"
             >
               <Zap className="w-3.5 h-3.5" />
-              {runningAll ? "Generando los 8 pasos..." : "Generar los 8 Pasos Automáticamente"}
+              {runningAll ? "Generando los 8 pasos..." : "Generar los 8 Pasos"}
             </button>
 
             <button
@@ -673,7 +801,11 @@ export function CampaignWizardView({
               assetCode={activeProject?.asset_code || "REEL"}
               creatorName={creatorName}
               niche={creatorNiche}
+              articleUrl={kit.article_url}
               reels={kit.reels_payload}
+              inspirations={inspirations}
+              selectedInspirationIds={selectedInspirationIds}
+              onToggleInspiration={handleToggleInspiration}
               generating={generatingStep === "reels"}
               copiedKey={copiedKey}
               instructions={instructionsMap.reels}
@@ -690,6 +822,9 @@ export function CampaignWizardView({
             <Step4InstagramCarousel
               carousel={kit.carousel_payload}
               articleUrl={kit.article_url}
+              inspirations={inspirations}
+              selectedInspirationIds={selectedInspirationIds}
+              onToggleInspiration={handleToggleInspiration}
               generating={generatingStep === "carousel"}
               copiedKey={copiedKey}
               instructions={instructionsMap.carousel}
@@ -697,6 +832,24 @@ export function CampaignWizardView({
               onChangeCarousel={(next) => setKit({ ...kit, carousel_payload: next })}
               onGenerate={() => void handleGenerateStep("carousel")}
               onCopy={(k, t, l) => void handleCopy(k, t, l)}
+              onCopyDesignPrompt={() => {
+                const promptText = buildExternalStepPrompt({
+                  step: "carousel",
+                  kit,
+                  projectTitle: activeProject?.working_title || "Campaña KigalContent",
+                  assetCode: activeProject?.asset_code || "KC",
+                  creatorName,
+                  niche: creatorNiche,
+                  icp: creatorIcp,
+                  intent: "execute",
+                  inspirations: selectedInspirations,
+                });
+                void handleCopy(
+                  "step4-design-prompt",
+                  promptText,
+                  "Prompt de Diseño 1080×1350 para Claude Code / Codex"
+                );
+              }}
             />
           )}
 
@@ -805,6 +958,18 @@ export function CampaignWizardView({
             )}
           </div>
         </>
+      )}
+
+      {kit && (
+        <ImportImprovedResultModal
+          isOpen={isImportModalOpen}
+          stepId={activeStep.id}
+          stepNum={activeStep.num}
+          stepTitle={activeStep.shortTitle}
+          kit={kit}
+          onClose={() => setIsImportModalOpen(false)}
+          onApply={handleApplyImportedResult}
+        />
       )}
 
       {teleprompterReel && (
