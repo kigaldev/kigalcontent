@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Bot,
   Check,
@@ -15,16 +15,17 @@ import {
 } from "lucide-react";
 import type { InspirationReferenceItem } from "@/lib/api";
 import {
-  CHANNEL_PROMPT_SPECS,
+  resolveDynamicChannelSpec,
   SITE_SERVICES_CATALOG,
   type ChannelPromptOptions,
   type TargetAiTool,
   type VideoEditEngineOption,
 } from "@/lib/externalAiPrompts";
-import type { BlogTargetSite, CampaignStepId } from "@/types/engine";
+import type { BlogTargetSite, CampaignKit, CampaignStepId } from "@/types/engine";
 
 interface ChannelPromptArchitectProps {
   stepId: CampaignStepId;
+  kit?: CampaignKit | null;
   options: ChannelPromptOptions;
   generatedPrompt: string;
   inspirations: InspirationReferenceItem[];
@@ -36,8 +37,14 @@ interface ChannelPromptArchitectProps {
   onCopyPrompt: (text: string) => void;
 }
 
+const ACTIVE_TOGGLE_CLASS =
+  "border-cyan-300 bg-cyan-400 text-slate-950 font-extrabold shadow-[0_0_12px_rgba(34,211,238,0.28)]";
+const IDLE_TOGGLE_CLASS =
+  "border-slate-700 bg-slate-900 text-slate-300 font-semibold hover:border-cyan-500/60 hover:text-white";
+
 export function ChannelPromptArchitect({
   stepId,
+  kit,
   options,
   generatedPrompt,
   inspirations,
@@ -48,18 +55,40 @@ export function ChannelPromptArchitect({
   onToggleInspiration,
   onCopyPrompt,
 }: ChannelPromptArchitectProps) {
-  const spec = CHANNEL_PROMPT_SPECS[stepId];
+  const dynamicSpec = useMemo(
+    () => resolveDynamicChannelSpec(stepId, options, kit),
+    [stepId, options, kit]
+  );
+
   const [editedPrompt, setEditedPrompt] = useState(generatedPrompt);
   const [isDirty, setIsDirty] = useState(false);
   const [showChecklist, setShowChecklist] = useState(false);
+  const [pulseUpdated, setPulseUpdated] = useState(false);
 
   useEffect(() => {
     setEditedPrompt(generatedPrompt);
     setIsDirty(false);
   }, [generatedPrompt, stepId]);
 
+  const applyOptionChange = (patch: Partial<ChannelPromptOptions>) => {
+    setIsDirty(false);
+    setPulseUpdated(true);
+    onChangeOptions(patch);
+    window.setTimeout(() => setPulseUpdated(false), 1200);
+  };
+
+  const applySiteChange = (site: BlogTargetSite) => {
+    setIsDirty(false);
+    setPulseUpdated(true);
+    onSelectSite(site);
+    window.setTimeout(() => setPulseUpdated(false), 1200);
+  };
+
   const activeSite = options.targetSite || "kigaldev";
-  const siteCatalog = SITE_SERVICES_CATALOG[activeSite];
+  const singleSiteCatalog =
+    activeSite === "kikegallego"
+      ? SITE_SERVICES_CATALOG.kikegallego
+      : SITE_SERVICES_CATALOG.kigaldev;
   const isVisualStep =
     stepId === "article" || stepId === "reels" || stepId === "carousel" || stepId === "stories";
   const copyId = `master-prompt-${stepId}`;
@@ -70,16 +99,16 @@ export function ChannelPromptArchitect({
 
   return (
     <div className="rounded-2xl border border-slate-700/80 bg-slate-900/90 p-4 sm:p-5 space-y-4 shadow-lg">
-      {/* Header: Step Name, Mission, and Claude Code / Codex Target Switch */}
+      {/* Header: Step Name, Dynamic Mission, and Claude Code / Codex Target Switch */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-xs font-extrabold">
-              Paso {spec.num} de 8 · {spec.shortTitle}
+              Paso {dynamicSpec.num} de 8 · {dynamicSpec.shortTitle}
             </span>
-            <h3 className="text-base font-bold text-white">{spec.channelTitle}</h3>
+            <h3 className="text-base font-bold text-white">{dynamicSpec.channelTitle}</h3>
           </div>
-          <p className="text-xs text-slate-300 leading-relaxed">{spec.mission}</p>
+          <p className="text-xs text-slate-300 leading-relaxed">{dynamicSpec.mission}</p>
         </div>
 
         {/* Target AI Tool Switch */}
@@ -95,14 +124,16 @@ export function ChannelPromptArchitect({
               <button
                 key={tool.id}
                 type="button"
-                onClick={() => onChangeOptions({ targetTool: tool.id })}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                aria-pressed={active}
+                onClick={() => applyOptionChange({ targetTool: tool.id })}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition ${
                   active
-                    ? "bg-violet-500 text-white shadow"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-violet-400 text-slate-950 font-extrabold shadow"
+                    : "text-slate-400 font-semibold hover:text-white"
                 }`}
               >
                 <Terminal className="w-3.5 h-3.5" />
+                {active ? "✓ " : ""}
                 {tool.label}
               </button>
             );
@@ -113,44 +144,94 @@ export function ChannelPromptArchitect({
       {/* Quick Per-Channel Configuration */}
       <div className="rounded-xl border border-slate-800 bg-[#050811] p-3.5 space-y-3">
         {stepId === "article" && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="space-y-3">
             <div>
-              <label className="text-[11px] font-bold text-slate-400 uppercase block mb-1">
-                Web destino del artículo
+              <label className="text-[11px] font-bold text-slate-400 uppercase block mb-1.5">
+                Web destino del artículo (adapta enfoque, repos y prompt)
               </label>
-              <div className="flex gap-2">
-                {(["kikegallego", "kigaldev"] as BlogTargetSite[]).map((sKey) => (
-                  <button
-                    key={sKey}
-                    type="button"
-                    onClick={() => onSelectSite(sKey)}
-                    className={`flex-1 px-3 py-2 rounded-lg border text-xs font-bold transition ${
-                      activeSite === sKey
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
-                    }`}
-                  >
-                    {SITE_SERVICES_CATALOG[sKey].domain}
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "kikegallego" as BlogTargetSite, label: "kikegallego.com" },
+                    { id: "kigaldev" as BlogTargetSite, label: "kigaldev.com" },
+                    { id: "both" as BlogTargetSite, label: "Ambas webs" },
+                  ] as const
+                ).map((opt) => {
+                  const active = activeSite === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applySiteChange(opt.id)}
+                      className={`px-3 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
-            <div>
-              <label className="text-[11px] font-bold text-slate-400 uppercase block mb-1">
-                Servicio CTA enlazado en el artículo
-              </label>
-              <select
-                value={options.servicePath || siteCatalog.services[0].path}
-                onChange={(e) => onChangeOptions({ servicePath: e.target.value })}
-                className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
-              >
-                {siteCatalog.services.map((srv) => (
-                  <option key={srv.path} value={srv.path}>
-                    {srv.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+
+            {activeSite === "both" ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-amber-300 uppercase block mb-1">
+                    Servicio CTA en kikegallego.com
+                  </label>
+                  <select
+                    value={
+                      options.secondaryServicePath ||
+                      SITE_SERVICES_CATALOG.kikegallego.services[0].path
+                    }
+                    onChange={(e) => applyOptionChange({ secondaryServicePath: e.target.value })}
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                  >
+                    {SITE_SERVICES_CATALOG.kikegallego.services.map((srv) => (
+                      <option key={srv.path} value={srv.path}>
+                        {srv.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-cyan-300 uppercase block mb-1">
+                    Servicio CTA en kigaldev.com
+                  </label>
+                  <select
+                    value={options.servicePath || SITE_SERVICES_CATALOG.kigaldev.services[0].path}
+                    onChange={(e) => applyOptionChange({ servicePath: e.target.value })}
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                  >
+                    {SITE_SERVICES_CATALOG.kigaldev.services.map((srv) => (
+                      <option key={srv.path} value={srv.path}>
+                        {srv.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label className="text-[11px] font-bold text-slate-400 uppercase block mb-1">
+                  Servicio CTA enlazado en {singleSiteCatalog.domain}
+                </label>
+                <select
+                  value={options.servicePath || singleSiteCatalog.services[0].path}
+                  onChange={(e) => applyOptionChange({ servicePath: e.target.value })}
+                  className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
+                >
+                  {singleSiteCatalog.services.map((srv) => (
+                    <option key={srv.path} value={srv.path}>
+                      {srv.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         )}
 
@@ -164,20 +245,23 @@ export function ChannelPromptArchitect({
                 {[
                   { id: "body" as const, label: "En el cuerpo del post" },
                   { id: "first_comment" as const, label: "En el 1er comentario" },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onChangeOptions({ linkedinLinkPlacement: opt.id })}
-                    className={`flex-1 px-3 py-2 rounded-lg border text-xs font-bold transition ${
-                      (options.linkedinLinkPlacement || "body") === opt.id
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+                ].map((opt) => {
+                  const active = (options.linkedinLinkPlacement || "body") === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyOptionChange({ linkedinLinkPlacement: opt.id })}
+                      className={`flex-1 px-3 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div>
@@ -189,20 +273,23 @@ export function ChannelPromptArchitect({
                   { id: "narrative" as const, label: "Narrativo" },
                   { id: "actionable_list" as const, label: "Lista práctica" },
                   { id: "visual_diagram" as const, label: "Con Diagrama" },
-                ].map((fmt) => (
-                  <button
-                    key={fmt.id}
-                    type="button"
-                    onClick={() => onChangeOptions({ linkedinFormat: fmt.id })}
-                    className={`flex-1 px-2.5 py-2 rounded-lg border text-xs font-bold transition ${
-                      (options.linkedinFormat || "narrative") === fmt.id
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
-                    }`}
-                  >
-                    {fmt.label}
-                  </button>
-                ))}
+                ].map((fmt) => {
+                  const active = (options.linkedinFormat || "narrative") === fmt.id;
+                  return (
+                    <button
+                      key={fmt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyOptionChange({ linkedinFormat: fmt.id })}
+                      className={`flex-1 px-2.5 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {fmt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -218,20 +305,23 @@ export function ChannelPromptArchitect({
                 {[
                   { id: "scripts_only" as const, label: "Solo Guiones" },
                   { id: "edit_recording" as const, label: "Editar Vídeo" },
-                ].map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => onChangeOptions({ reelsMode: m.id })}
-                    className={`flex-1 px-2.5 py-2 rounded-lg border text-xs font-bold transition ${
-                      (options.reelsMode || "scripts_only") === m.id
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+                ].map((m) => {
+                  const active = (options.reelsMode || "scripts_only") === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyOptionChange({ reelsMode: m.id })}
+                      className={`flex-1 px-2.5 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {m.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div>
@@ -241,7 +331,7 @@ export function ChannelPromptArchitect({
               <select
                 value={options.reelsEngine || "hyperframes"}
                 onChange={(e) =>
-                  onChangeOptions({ reelsEngine: e.target.value as VideoEditEngineOption })
+                  applyOptionChange({ reelsEngine: e.target.value as VideoEditEngineOption })
                 }
                 className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400"
               >
@@ -255,20 +345,23 @@ export function ChannelPromptArchitect({
                 Número de Reels
               </label>
               <div className="flex gap-2">
-                {([2, 3] as const).map((cnt) => (
-                  <button
-                    key={cnt}
-                    type="button"
-                    onClick={() => onChangeOptions({ reelsCount: cnt })}
-                    className={`flex-1 px-3 py-2 rounded-lg border text-xs font-bold transition ${
-                      (options.reelsCount || 3) === cnt
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
-                    }`}
-                  >
-                    {cnt} Reels
-                  </button>
-                ))}
+                {([2, 3] as const).map((cnt) => {
+                  const active = (options.reelsCount || 3) === cnt;
+                  return (
+                    <button
+                      key={cnt}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyOptionChange({ reelsCount: cnt })}
+                      className={`flex-1 px-3 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {cnt} Reels
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -281,20 +374,23 @@ export function ChannelPromptArchitect({
                 Cantidad de láminas (1080×1350)
               </label>
               <div className="flex gap-2">
-                {([6, 7, 8] as const).map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => onChangeOptions({ carouselSlides: n })}
-                    className={`flex-1 px-3 py-2 rounded-lg border text-xs font-bold transition ${
-                      (options.carouselSlides || 7) === n
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
-                    }`}
-                  >
-                    {n} slides
-                  </button>
-                ))}
+                {([6, 7, 8] as const).map((n) => {
+                  const active = (options.carouselSlides || 7) === n;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyOptionChange({ carouselSlides: n })}
+                      className={`flex-1 px-3 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {n} slides
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div>
@@ -305,20 +401,23 @@ export function ChannelPromptArchitect({
                 {[
                   { id: "editorial_clean" as const, label: "Editorial Sobrio" },
                   { id: "diagram_infographic" as const, label: "Infografía / Esquemas" },
-                ].map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => onChangeOptions({ carouselStyle: st.id })}
-                    className={`flex-1 px-3 py-2 rounded-lg border text-xs font-bold transition ${
-                      (options.carouselStyle || "editorial_clean") === st.id
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
-                    }`}
-                  >
-                    {st.label}
-                  </button>
-                ))}
+                ].map((st) => {
+                  const active = (options.carouselStyle || "editorial_clean") === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyOptionChange({ carouselStyle: st.id })}
+                      className={`flex-1 px-3 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {st.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -333,20 +432,23 @@ export function ChannelPromptArchitect({
               {[
                 { id: "article_traffic" as const, label: "Llevar clics al artículo completo" },
                 { id: "direct_reply" as const, label: "Generar respuestas directas / leads" },
-              ].map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => onChangeOptions({ emailGoal: g.id })}
-                  className={`px-3.5 py-2 rounded-lg border text-xs font-bold transition ${
-                    (options.emailGoal || "article_traffic") === g.id
-                      ? "border-cyan-400 bg-cyan-500/20 text-white"
-                      : "border-slate-700 bg-slate-900 text-slate-300"
-                  }`}
-                >
-                  {g.label}
-                </button>
-              ))}
+              ].map((g) => {
+                const active = (options.emailGoal || "article_traffic") === g.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => applyOptionChange({ emailGoal: g.id })}
+                    className={`px-3.5 py-2 rounded-lg border text-xs transition ${
+                      active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                    }`}
+                  >
+                    {active ? "✓ " : ""}
+                    {g.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -358,20 +460,23 @@ export function ChannelPromptArchitect({
                 Longitud de la secuencia
               </label>
               <div className="flex gap-2">
-                {([3, 4, 5] as const).map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => onChangeOptions({ storiesCount: n })}
-                    className={`flex-1 px-3 py-2 rounded-lg border text-xs font-bold transition ${
-                      (options.storiesCount || 4) === n
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
-                    }`}
-                  >
-                    {n} Stories
-                  </button>
-                ))}
+                {([3, 4, 5] as const).map((n) => {
+                  const active = (options.storiesCount || 4) === n;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyOptionChange({ storiesCount: n })}
+                      className={`flex-1 px-3 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {n} Stories
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div>
@@ -382,20 +487,23 @@ export function ChannelPromptArchitect({
                 {[
                   { id: "poll" as const, label: "Encuesta (POLL)" },
                   { id: "question_box" as const, label: "Caja de Preguntas" },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => onChangeOptions({ storiesFirstType: t.id })}
-                    className={`flex-1 px-3 py-2 rounded-lg border text-xs font-bold transition ${
-                      (options.storiesFirstType || "poll") === t.id
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                ].map((t) => {
+                  const active = (options.storiesFirstType || "poll") === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyOptionChange({ storiesFirstType: t.id })}
+                      className={`flex-1 px-3 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {t.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -411,20 +519,23 @@ export function ChannelPromptArchitect({
                 {[
                   { id: "article_update" as const, label: "Resumen de artículo" },
                   { id: "local_tip" as const, label: "Consejo práctico local" },
-                ].map((pt) => (
-                  <button
-                    key={pt.id}
-                    type="button"
-                    onClick={() => onChangeOptions({ gmbPostType: pt.id })}
-                    className={`flex-1 px-3 py-2 rounded-lg border text-xs font-bold transition ${
-                      (options.gmbPostType || "article_update") === pt.id
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
-                    }`}
-                  >
-                    {pt.label}
-                  </button>
-                ))}
+                ].map((pt) => {
+                  const active = (options.gmbPostType || "article_update") === pt.id;
+                  return (
+                    <button
+                      key={pt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyOptionChange({ gmbPostType: pt.id })}
+                      className={`flex-1 px-3 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {pt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div>
@@ -436,20 +547,23 @@ export function ChannelPromptArchitect({
                   { id: "LEARN_MORE" as const, label: "Más info" },
                   { id: "BOOK" as const, label: "Reservar" },
                   { id: "CALL" as const, label: "Llamar" },
-                ].map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => onChangeOptions({ gmbCtaType: c.id })}
-                    className={`flex-1 px-2.5 py-2 rounded-lg border text-xs font-bold transition ${
-                      (options.gmbCtaType || "LEARN_MORE") === c.id
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
+                ].map((c) => {
+                  const active = (options.gmbCtaType || "LEARN_MORE") === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyOptionChange({ gmbCtaType: c.id })}
+                      className={`flex-1 px-2.5 py-2 rounded-lg border text-xs transition ${
+                        active ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
+                      }`}
+                    >
+                      {active ? "✓ " : ""}
+                      {c.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -475,18 +589,18 @@ export function ChannelPromptArchitect({
                   <button
                     key={opt.label}
                     type="button"
+                    aria-pressed={isSel}
                     onClick={() =>
-                      onChangeOptions({
+                      applyOptionChange({
                         twitterMode: opt.mode,
                         twitterThreadCount: opt.count,
                       })
                     }
-                    className={`px-3.5 py-2 rounded-lg border text-xs font-bold transition ${
-                      isSel
-                        ? "border-cyan-400 bg-cyan-500/20 text-white"
-                        : "border-slate-700 bg-slate-900 text-slate-300"
+                    className={`px-3.5 py-2 rounded-lg border text-xs transition ${
+                      isSel ? ACTIVE_TOGGLE_CLASS : IDLE_TOGGLE_CLASS
                     }`}
                   >
+                    {isSel ? "✓ " : ""}
                     {opt.label}
                   </button>
                 );
@@ -509,10 +623,14 @@ export function ChannelPromptArchitect({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => onToggleInspiration(item.id)}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setIsDirty(false);
+                      onToggleInspiration(item.id);
+                    }}
                     className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
                       selected
-                        ? "border-amber-400 bg-amber-500/20 text-amber-100"
+                        ? "border-amber-300 bg-amber-400 text-slate-950 font-bold"
                         : "border-slate-700 bg-slate-900 text-slate-400 hover:text-white"
                     }`}
                   >
@@ -530,22 +648,25 @@ export function ChannelPromptArchitect({
           <input
             type="text"
             value={options.extraInstructions || ""}
-            onChange={(e) => onChangeOptions({ extraInstructions: e.target.value })}
+            onChange={(e) => {
+              setIsDirty(false);
+              onChangeOptions({ extraInstructions: e.target.value });
+            }}
             placeholder="Matiz o indicación extra para este canal (opcional, se integra en tiempo real dentro del prompt)..."
             className="w-full rounded-lg bg-slate-900 border border-slate-700/80 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
           />
         </div>
       </div>
 
-      {/* Specialized Agents, Skills & Connectors Summary */}
+      {/* Specialized Agents, Skills & Connectors Summary (100% reactive to toggles) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
         <div className="rounded-xl border border-slate-800 bg-[#050811] p-3 space-y-1.5">
           <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-violet-300">
             <Bot className="w-3.5 h-3.5" />
-            Equipo orquestado ({spec.agents.length} agentes especializados)
+            Equipo orquestado ({dynamicSpec.agents.length} agentes especializados)
           </div>
           <ul className="space-y-1 text-[11px] text-slate-300">
-            {spec.agents.map((ag) => (
+            {dynamicSpec.agents.map((ag) => (
               <li key={ag.name}>
                 <span className="font-semibold text-white">{ag.name}:</span> {ag.role}
               </li>
@@ -559,7 +680,7 @@ export function ChannelPromptArchitect({
             Skills y Conectores MCP cargados en el prompt
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {spec.skills.map((sk) => (
+            {dynamicSpec.skills.map((sk) => (
               <span
                 key={sk}
                 className="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-semibold text-cyan-200"
@@ -567,7 +688,7 @@ export function ChannelPromptArchitect({
                 {sk}
               </span>
             ))}
-            {spec.connectors.map((conn) => (
+            {dynamicSpec.connectors.map((conn) => (
               <span
                 key={conn}
                 className="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-200"
@@ -582,13 +703,18 @@ export function ChannelPromptArchitect({
       {/* Hero Prompt Output Box */}
       <div className="rounded-xl border border-violet-500/40 bg-[#050811] p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold text-violet-200">
               Prompt Maestro para {options.targetTool === "codex" ? "Codex" : "Claude Code"}
             </span>
             <span className="text-[11px] font-mono text-slate-400">
               {wordCount} palabras · {charCount} chars
             </span>
+            {pulseUpdated && (
+              <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold">
+                ✓ Prompt actualizado
+              </span>
+            )}
             {isDirty && (
               <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold">
                 Editado manualmente
@@ -623,6 +749,18 @@ export function ChannelPromptArchitect({
           </div>
         </div>
 
+        {/* Live active configuration chips strip */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {dynamicSpec.activeSummaryChips.map((chip) => (
+            <span
+              key={chip}
+              className="px-2 py-0.5 rounded-md bg-violet-500/15 border border-violet-400/35 text-[10px] font-bold text-violet-200"
+            >
+              {chip}
+            </span>
+          ))}
+        </div>
+
         <textarea
           rows={15}
           value={editedPrompt}
@@ -641,12 +779,14 @@ export function ChannelPromptArchitect({
             className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 hover:text-cyan-300"
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Checklist automática exigida al agente ({spec.qualityChecklist.length} controles)</span>
+            <span>
+              Checklist automática exigida al agente ({dynamicSpec.qualityChecklist.length} controles)
+            </span>
             {showChecklist ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>
           {showChecklist && (
             <ul className="mt-2 space-y-1 text-[11px] text-slate-300 pl-2 border-l border-emerald-500/40">
-              {spec.qualityChecklist.map((item, idx) => (
+              {dynamicSpec.qualityChecklist.map((item, idx) => (
                 <li key={idx}>• {item}</li>
               ))}
             </ul>

@@ -412,10 +412,16 @@ export function ClosedLoopAnalyticsView({
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           camp.target_site === "kikegallego"
                             ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
-                            : "border-cyan-400/40 bg-cyan-500/15 text-cyan-200"
+                            : camp.target_site === "both"
+                              ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                              : "border-cyan-400/40 bg-cyan-500/15 text-cyan-200"
                         }`}
                       >
-                        {camp.target_site === "kikegallego" ? "kikegallego.com" : "kigaldev.com"}
+                        {camp.target_site === "kikegallego"
+                          ? "kikegallego.com"
+                          : camp.target_site === "both"
+                            ? "Ambas webs"
+                            : "kigaldev.com"}
                       </span>
                       <span className="text-[11px] font-bold text-emerald-300">
                         {camp.published_steps_count}/8 canales publicados

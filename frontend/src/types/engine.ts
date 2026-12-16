@@ -732,7 +732,7 @@ export type CampaignStepId =
   | "gmb"
   | "twitter";
 
-export type BlogTargetSite = "kigaldev" | "kikegallego";
+export type BlogTargetSite = "kigaldev" | "kikegallego" | "both";
 
 export interface IdeaStudyPayload {
   target_site?: BlogTargetSite;
@@ -746,6 +746,11 @@ export interface IdeaStudyPayload {
   reel_angles?: string[];
   recommended_channels?: CampaignStepId[];
   servicio_relacionado?: string;
+  secondary_service?: string;
+  dual_angles?: {
+    kikegallego?: string;
+    kigaldev?: string;
+  };
   cta_label?: string;
   cta_url?: string;
   studied_at?: string;
@@ -755,6 +760,7 @@ export interface IdeaStudyPayload {
 export interface BlogArticlePayload {
   target_site?: BlogTargetSite;
   target_site_reason?: string;
+  secondary_article_url?: string;
   idea_study?: IdeaStudyPayload;
   title?: string;
   seo_title?: string;

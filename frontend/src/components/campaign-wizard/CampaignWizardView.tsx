@@ -200,7 +200,7 @@ export function CampaignWizardView({
   };
 
   const handleStudyIdea = async (
-    opts?: { runWebResearch?: boolean; researchUrl?: string },
+    opts?: { runWebResearch?: boolean; researchUrl?: string; targetSite?: BlogTargetSite },
     overrideProjectId?: string
   ) => {
     const pid = overrideProjectId || projectId;
@@ -208,6 +208,7 @@ export function CampaignWizardView({
     setStudyingIdea(true);
     try {
       const siteToSend =
+        opts?.targetSite ??
         kit?.article_payload?.target_site ??
         recommendTargetSiteClient(activeProject?.working_title || "", contextNotesDraft);
       const res = await apiClient.studyCampaignIdea(pid, {
@@ -269,7 +270,9 @@ export function CampaignWizardView({
 
   const selectedSite: BlogTargetSite = useMemo(() => {
     const explicit = kit?.article_payload?.target_site;
-    if (explicit === "kikegallego" || explicit === "kigaldev") return explicit;
+    if (explicit === "kikegallego" || explicit === "kigaldev" || explicit === "both") {
+      return explicit;
+    }
     return recommendTargetSiteClient(
       activeProject?.working_title || "",
       contextNotesDraft || activeProject?.context_notes || ""
@@ -283,11 +286,16 @@ export function CampaignWizardView({
 
   const handleSelectTargetSite = (site: BlogTargetSite) => {
     if (!kit) return;
-    const meta = SITE_SERVICES_CATALOG[site];
     const slug =
       kit.article_slug || slugifyBlogClient(activeProject?.working_title || "articulo");
-    const nextUrl = `${meta.publicBase}/${slug}`;
-    const nextService = meta.services[0];
+    const primaryMeta =
+      site === "kikegallego" ? SITE_SERVICES_CATALOG.kikegallego : SITE_SERVICES_CATALOG.kigaldev;
+    const nextUrl = `${primaryMeta.publicBase}/${slug}`;
+    const nextService = primaryMeta.services[0];
+    const secMeta = site === "both" ? SITE_SERVICES_CATALOG.kikegallego : null;
+    const nextSecondaryUrl = secMeta ? `${secMeta.publicBase}/${slug}` : undefined;
+    const nextSecondaryService = secMeta ? secMeta.services[0] : undefined;
+
     setKit({
       ...kit,
       article_url: nextUrl,
@@ -296,17 +304,21 @@ export function CampaignWizardView({
         target_site: site,
         servicio_relacionado: nextService.path,
         cta_label: nextService.ctaLabel,
-        cta_url: `https://${meta.domain}${nextService.path}`,
+        cta_url: `https://${primaryMeta.domain}${nextService.path}`,
+        secondary_article_url: nextSecondaryUrl,
       },
     });
     setStepOptionsMap((prev) => ({
       ...prev,
       article: {
         ...prev.article,
-        targetSite: site,
         servicePath: nextService.path,
+        secondaryServicePath: nextSecondaryService?.path || prev.article?.secondaryServicePath,
       },
     }));
+    const label =
+      site === "both" ? "Ambas webs (kikegallego.com + kigaldev.com)" : primaryMeta.domain;
+    showToast("info", `Destino cambiado a ${label}: prompt y enfoque adaptados.`);
   };
 
   const handleSaveKit = async (overrideKit?: CampaignKit) => {
@@ -379,13 +391,17 @@ export function CampaignWizardView({
 
   const activeOptions: ChannelPromptOptions = useMemo(
     () => ({
-      targetTool,
-      targetSite: selectedSite,
       servicePath:
         stepOptionsMap.article?.servicePath ||
         kit?.article_payload?.servicio_relacionado ||
         resolveSiteMeta(kit, selectedSite).services[0].path,
+      secondaryServicePath:
+        stepOptionsMap.article?.secondaryServicePath ||
+        kit?.article_payload?.idea_study?.secondary_service ||
+        SITE_SERVICES_CATALOG.kikegallego.services[0].path,
       ...stepOptionsMap[activeStep.id],
+      targetTool,
+      targetSite: selectedSite,
     }),
     [targetTool, selectedSite, stepOptionsMap, activeStep.id, kit]
   );
@@ -435,6 +451,8 @@ export function CampaignWizardView({
       creatorProfile,
       inspirations: selectedInspirations,
       targetTool,
+      targetSite: selectedSite,
+      stepOptionsMap,
     });
     const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -616,6 +634,13 @@ export function CampaignWizardView({
         onCreateManualIdea={handleCreateManualIdea}
         onSelectTargetSite={handleSelectTargetSite}
         onChangeArticleUrl={(url) => kit && setKit({ ...kit, article_url: url })}
+        onChangeSecondaryArticleUrl={(url) =>
+          kit &&
+          setKit({
+            ...kit,
+            article_payload: { ...kit.article_payload, secondary_article_url: url },
+          })
+        }
         onStudyIdea={(opts) => handleStudyIdea(opts)}
       />
 
@@ -650,6 +675,7 @@ export function CampaignWizardView({
         <>
           <ChannelPromptArchitect
             stepId={activeStep.id}
+            kit={kit}
             options={activeOptions}
             generatedPrompt={generatedPrompt}
             inspirations={inspirations}

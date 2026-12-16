@@ -1495,23 +1495,48 @@ async def study_campaign_idea_task(
     icp = str(profile.get("ideal_customer_profile") or "Dueños y gerentes de pymes")
 
     rec_site, rec_reason = recommend_target_site(working_title, context_notes)
-    chosen_site = target_site if target_site in SITE_PROFILES else rec_site
-    site_cfg = SITE_PROFILES[chosen_site]
-    site_reason = (
-        rec_reason
-        if chosen_site == rec_site
-        else f"Web seleccionada manualmente: {site_cfg['domain']}."
-    )
+    is_both = target_site == "both"
+    chosen_site = "both" if is_both else (target_site if target_site in SITE_PROFILES else rec_site)
+    primary_profile_key = "kigaldev" if is_both else chosen_site
+    site_cfg = SITE_PROFILES[primary_profile_key]
+    kike_cfg = SITE_PROFILES["kikegallego"]
+    kdev_cfg = SITE_PROFILES["kigaldev"]
+
+    if is_both:
+        site_reason = (
+            "Publicación dual: artículo estratégico en kikegallego.com + guía técnica de implementación "
+            "en kigaldev.com con enlaces cruzados sin canibalización SEO."
+        )
+        site_focus_desc = (
+            f"AMBAS WEBS:\n"
+            f"- {kike_cfg['domain']}: {kike_cfg['focus']}\n"
+            f"- {kdev_cfg['domain']}: {kdev_cfg['focus']}"
+        )
+    else:
+        site_focus_desc = f"{site_cfg['domain']} ({site_cfg['focus']})"
+        site_reason = (
+            rec_reason
+            if chosen_site == rec_site
+            else f"Web seleccionada manualmente: {site_cfg['domain']}."
+        )
+
     valid_services = list(site_cfg["service_markers"])
     default_service = str(site_cfg["default_service"])
     slug = slugify_blog(working_title)
     short_topic = _short_topic_phrase(working_title, 54)
 
+    dual_json_hint = (
+        ',\n  "dual_angles": {"kikegallego": "enfoque ejecutivo y rentabilidad para kikegallego.com", '
+        '"kigaldev": "enfoque técnico, flujos y arquitectura para kigaldev.com"}'
+        if is_both
+        else ""
+    )
+
     prompt = (
         f"Eres el Director Estratégico de Contenidos y Prompt Engineering de KigalContent.\n"
         f"Analiza esta idea para alimentar 8 prompts especializados (Blog Web, LinkedIn, Reels, Carrusel IG, Email, Stories IG, Google Maps y X).\n"
         f"{ANTI_SLOP_VOICE_RULES}"
-        f"WEB DESTINO: {site_cfg['domain']} ({site_cfg['focus']})\n"
+        f"WEB DESTINO: {site_focus_desc}\n"
         f"IDEA: {working_title}\n"
         f"CONTEXTO / FUENTES: {context_notes[:3500] or 'Sin notas adicionales.'}\n"
         f"NICHO: {niche} · ICP: {icp}\n"
@@ -1525,7 +1550,7 @@ async def study_campaign_idea_task(
         '  "key_takeaways": ["clave accionable 1", "clave accionable 2", "clave accionable 3", "clave accionable 4"],\n'
         '  "reel_angles": ["Ángulo 1 (Problema/Gancho)", "Ángulo 2 (Sistema paso a paso)", "Ángulo 3 (Error común o caso con números)"],\n'
         '  "recommended_channels": ["article", "linkedin", "reels", "carousel", "email", "stories", "gmb", "twitter"],\n'
-        f'  "servicio_relacionado": "{default_service}"\n'
+        f'  "servicio_relacionado": "{default_service}"{dual_json_hint}\n'
         "}"
     )
 
@@ -1544,6 +1569,18 @@ async def study_campaign_idea_task(
                 return items[:limit]
         return fallback[:limit]
 
+    fallback_dual_angles = {
+        "kikegallego": (
+            f"Enfoque directivo para kikegallego.com: criterio de inversión, impacto en margen, gobierno del equipo "
+            f"y decisión ejecutiva en torno a {short_topic.lower()}."
+        ),
+        "kigaldev": (
+            f"Enfoque técnico para kigaldev.com: arquitectura operativa, flujo paso a paso, herramientas y métricas "
+            f"de ejecución práctica sobre {short_topic.lower()}."
+        ),
+    }
+
+    target_domain_label = "kikegallego.com + kigaldev.com" if is_both else site_cfg["domain"]
     fallback_pains = [
         f"Procesos manuales en torno a {short_topic.lower()} que consumen horas del equipo cada semana.",
         "Falta de criterio claro para distinguir entre probar herramientas sueltas y montar un flujo medible.",
@@ -1553,13 +1590,15 @@ async def study_campaign_idea_task(
         f"Audita dónde se pierde tiempo o margen hoy antes de tocar nada sobre {short_topic.lower()}.",
         "Empieza por un único proceso con responsable claro y métrica antes/después en 2 semanas.",
         "Documenta entradas, excepciones y salida para que no dependa de una sola persona.",
-        f"Conecta la pieza editorial con un siguiente paso claro hacia {site_cfg['domain']}.",
+        f"Conecta la pieza editorial con un siguiente paso claro hacia {target_domain_label}.",
     ]
     fallback_reels = [
         f"Problema y gancho directo: el cuello de botella oculto de {short_topic.lower()}",
         f"Sistema en 3 pasos para ordenar {short_topic.lower()} sin complicar al equipo",
         "El error más caro que vemos en pymes al abordar este cambio (con números reales)",
     ]
+
+    dual_angles: dict[str, str] | None = fallback_dual_angles if is_both else None
 
     if parsed and isinstance(parsed, dict) and str(parsed.get("thesis") or "").strip():
         thesis = _humanize_spanish_text(str(parsed.get("thesis") or ""), strip_markdown=True)
@@ -1585,13 +1624,36 @@ async def study_campaign_idea_task(
         srv = str(parsed.get("servicio_relacionado") or default_service).strip()
         if not srv.startswith("/"):
             srv = default_service
+        if is_both and isinstance(parsed.get("dual_angles"), dict):
+            raw_da = parsed["dual_angles"]
+            dual_angles = {
+                "kikegallego": _humanize_spanish_text(
+                    str(raw_da.get("kikegallego") or fallback_dual_angles["kikegallego"]),
+                    strip_markdown=True,
+                ),
+                "kigaldev": _humanize_spanish_text(
+                    str(raw_da.get("kigaldev") or fallback_dual_angles["kigaldev"]),
+                    strip_markdown=True,
+                ),
+            }
         used_ai = provider != "deterministic"
         engine_used = provider
     else:
-        thesis = (
-            f"{short_topic} solo aporta retorno real en {_smart_trim(icp.lower(), 60)} "
-            f"cuando se traduce en un flujo medible conectado a decisiones concretas en {site_cfg['domain']}."
-        )
+        if is_both:
+            thesis = (
+                f"{short_topic} necesita doble lectura para {_smart_trim(icp.lower(), 55)}: "
+                f"criterio directivo y retorno (kikegallego.com) más sistema técnico medible (kigaldev.com)."
+            )
+        elif chosen_site == "kikegallego":
+            thesis = (
+                f"{short_topic} impacta directamente en margen, competitividad y decisiones de dirección "
+                f"en {_smart_trim(icp.lower(), 55)} cuando se aborda con criterio de negocio en kikegallego.com."
+            )
+        else:
+            thesis = (
+                f"{short_topic} solo aporta retorno real en {_smart_trim(icp.lower(), 55)} "
+                f"cuando se aterriza en un flujo técnico automatizado y medible en kigaldev.com."
+            )
         keyword = _smart_trim(short_topic.lower(), 55)
         aeo_question = f"¿Cómo implantar {short_topic.lower()} en una pyme sin frenar la operativa diaria?"
         pains = fallback_pains
@@ -1602,7 +1664,7 @@ async def study_campaign_idea_task(
         used_ai = False
         engine_used = "deterministic"
 
-    study = {
+    study: dict[str, Any] = {
         "target_site": chosen_site,
         "target_site_reason": site_reason,
         "slug": slug,
@@ -1619,4 +1681,7 @@ async def study_campaign_idea_task(
         "studied_at": now_iso,
         "engine": engine_used,
     }
+    if is_both and dual_angles:
+        study["dual_angles"] = dual_angles
+        study["secondary_service"] = str(kike_cfg["default_service"])
     return study, engine_used, used_ai

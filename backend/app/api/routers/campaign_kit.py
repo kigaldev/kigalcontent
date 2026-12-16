@@ -378,7 +378,7 @@ async def study_campaign_idea_endpoint(
     _, profile_dict = await get_creator_profile_row_or_default(db)
 
     raw_site = body.get("target_site")
-    target_site = str(raw_site).strip() if raw_site in SITE_PROFILES else None
+    target_site = str(raw_site).strip() if raw_site in (*SITE_PROFILES.keys(), "both") else None
 
     study, engine_used, used_ai = await study_campaign_idea_task(
         llm_router,
@@ -388,6 +388,7 @@ async def study_campaign_idea_endpoint(
         target_site=target_site,
     )
 
+    new_slug = slugify_blog(str(study.get("slug") or kit.article_slug or project.working_title))
     prev_art = dict(kit.article_payload or {})
     prev_art.update(
         {
@@ -400,10 +401,13 @@ async def study_campaign_idea_endpoint(
             "idea_study": study,
         }
     )
+    if study["target_site"] == "both":
+        prev_art["secondary_article_url"] = f"{SITE_PROFILES['kikegallego']['public_base']}/{new_slug}"
+    else:
+        prev_art.pop("secondary_article_url", None)
     kit.article_payload = prev_art
 
     if kit.article_status != "PUBLISHED":
-        new_slug = slugify_blog(str(study.get("slug") or kit.article_slug or project.working_title))
         kit.article_slug = new_slug
         if study["target_site"] == "kikegallego":
             base_url = SITE_PROFILES["kikegallego"]["public_base"]

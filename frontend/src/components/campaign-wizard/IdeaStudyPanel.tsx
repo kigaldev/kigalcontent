@@ -52,7 +52,12 @@ interface IdeaStudyPanelProps {
   onCreateManualIdea: (title: string, notes: string, autoStudy: boolean) => Promise<boolean>;
   onSelectTargetSite: (site: BlogTargetSite) => void;
   onChangeArticleUrl: (url: string) => void;
-  onStudyIdea: (opts?: { runWebResearch?: boolean; researchUrl?: string }) => Promise<void>;
+  onChangeSecondaryArticleUrl?: (url: string) => void;
+  onStudyIdea: (opts?: {
+    runWebResearch?: boolean;
+    researchUrl?: string;
+    targetSite?: BlogTargetSite;
+  }) => Promise<void>;
 }
 
 export function IdeaStudyPanel({
@@ -70,6 +75,7 @@ export function IdeaStudyPanel({
   onCreateManualIdea,
   onSelectTargetSite,
   onChangeArticleUrl,
+  onChangeSecondaryArticleUrl,
   onStudyIdea,
 }: IdeaStudyPanelProps) {
   const [showN8nIdeas, setShowN8nIdeas] = useState(false);
@@ -356,56 +362,128 @@ export function IdeaStudyPanel({
       {/* Active Idea Controls, Target Site, Canonical URL & Study Action */}
       {activeProject ? (
         <div className="space-y-3 border-t border-slate-800 pt-3">
-          {/* Site recommendation + Canonical Article URL */}
+          {/* Site recommendation (3 options: kikegallego / kigaldev / both) + Canonical Article URL */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-            <div className="lg:col-span-6 space-y-1.5">
+            <div className="lg:col-span-7 space-y-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                 <Globe className="w-3.5 h-3.5 text-cyan-400" />
-                Web destino del artículo
+                Web destino de la publicación
               </span>
-              <div className="grid grid-cols-2 gap-2">
-                {(["kikegallego", "kigaldev"] as BlogTargetSite[]).map((siteKey) => {
-                  const cfg = SITE_SERVICES_CATALOG[siteKey];
-                  const active = selectedSite === siteKey;
-                  const isRec = recommendedSite === siteKey;
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {(
+                  [
+                    {
+                      key: "kikegallego" as BlogTargetSite,
+                      domain: SITE_SERVICES_CATALOG.kikegallego.domain,
+                      subtitle: "Estrategia, dirección y ROI",
+                    },
+                    {
+                      key: "kigaldev" as BlogTargetSite,
+                      domain: SITE_SERVICES_CATALOG.kigaldev.domain,
+                      subtitle: "IA aplicada, flujos y web",
+                    },
+                    {
+                      key: "both" as BlogTargetSite,
+                      domain: "Ambas webs",
+                      subtitle: "Doble artículo + enlaces cruzados",
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = selectedSite === opt.key;
+                  const isRec = recommendedSite === opt.key;
                   return (
                     <button
-                      key={siteKey}
+                      key={opt.key}
                       type="button"
-                      onClick={() => onSelectTargetSite(siteKey)}
+                      onClick={() => onSelectTargetSite(opt.key)}
                       className={`rounded-xl border px-3 py-2 text-left transition ${
                         active
-                          ? "border-cyan-400 bg-cyan-500/15 text-white"
+                          ? "border-cyan-300 bg-cyan-400/20 text-white shadow-[0_0_12px_rgba(34,211,238,0.2)]"
                           : "border-slate-700/80 bg-[#050811] text-slate-300 hover:border-slate-500"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold">{cfg.domain}</span>
+                        <span className="text-xs font-bold">
+                          {active ? "✓ " : ""}
+                          {opt.domain}
+                        </span>
                         {isRec && (
                           <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
-                            Recomendada
+                            Rec.
                           </span>
                         )}
                       </div>
-                      <p className="text-[10px] text-slate-400 truncate mt-0.5">{cfg.subtitle}</p>
+                      <p className="text-[10px] text-slate-300/80 truncate mt-0.5">{opt.subtitle}</p>
                     </button>
                   );
                 })}
               </div>
+
+              {/* Micro-banner showing real editorial adaptation for selected site */}
+              <div className="rounded-lg border border-slate-800 bg-[#050811] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-300">
+                  {selectedSite === "kikegallego" && (
+                    <>
+                      <strong className="text-amber-300">Enfoque kikegallego.com:</strong> criterio directivo, impacto en margen y decisiones de negocio (<code className="text-cyan-300">C:\Repos\kigalweb</code>).
+                    </>
+                  )}
+                  {selectedSite === "kigaldev" && (
+                    <>
+                      <strong className="text-cyan-300">Enfoque kigaldev.com:</strong> arquitectura técnica, automatización paso a paso y conversión web (<code className="text-cyan-300">C:\Repos\kigaldevWeb</code>).
+                    </>
+                  )}
+                  {selectedSite === "both" && (
+                    <>
+                      <strong className="text-emerald-300">Enfoque dual:</strong> estrategia directiva en <code className="text-amber-200">kikegallego.com</code> + guía técnica en <code className="text-cyan-300">kigaldev.com</code> enlazadas entre sí.
+                    </>
+                  )}
+                </span>
+                {study && study.target_site !== selectedSite && (
+                  <button
+                    type="button"
+                    disabled={studyingIdea}
+                    onClick={() => void onStudyIdea({ targetSite: selectedSite })}
+                    className="px-2.5 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[10px] transition disabled:opacity-50 shrink-0"
+                  >
+                    {studyingIdea
+                      ? "Adaptando..."
+                      : `Adaptar estudio IA a ${selectedSite === "both" ? "Ambas webs" : SITE_SERVICES_CATALOG[selectedSite].domain}`}
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="lg:col-span-6 space-y-1.5">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <Link2 className="w-3.5 h-3.5 text-emerald-400" />
-                URL del artículo web (usada en los Pasos 2 al 8)
-              </label>
-              <input
-                type="url"
-                value={kit?.article_url || ""}
-                onChange={(e) => onChangeArticleUrl(e.target.value)}
-                placeholder="https://kigaldev.com/recursos/mi-articulo"
-                className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3 py-2.5 text-xs font-mono text-emerald-300 focus:outline-none focus:border-cyan-400"
-              />
+            <div className="lg:col-span-5 space-y-2">
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 mb-1">
+                  <Link2 className="w-3.5 h-3.5 text-emerald-400" />
+                  {selectedSite === "both"
+                    ? "URL principal kigaldev.com (Pasos 2 al 8)"
+                    : "URL del artículo web (usada en los Pasos 2 al 8)"}
+                </label>
+                <input
+                  type="url"
+                  value={kit?.article_url || ""}
+                  onChange={(e) => onChangeArticleUrl(e.target.value)}
+                  placeholder="https://kigaldev.com/recursos/mi-articulo"
+                  className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3 py-2 text-xs font-mono text-emerald-300 focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+              {selectedSite === "both" && onChangeSecondaryArticleUrl && (
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5 mb-1">
+                    <Link2 className="w-3.5 h-3.5 text-amber-300" />
+                    URL complementaria kikegallego.com
+                  </label>
+                  <input
+                    type="url"
+                    value={kit?.article_payload?.secondary_article_url || ""}
+                    onChange={(e) => onChangeSecondaryArticleUrl(e.target.value)}
+                    placeholder="https://kikegallego.com/guias/mi-articulo"
+                    className="w-full rounded-xl bg-[#050811] border border-slate-700 px-3 py-2 text-xs font-mono text-amber-200 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              )}
             </div>
           </div>
 
@@ -559,6 +637,23 @@ export function IdeaStudyPanel({
                   </div>
 
                   <div className="space-y-2">
+                    {study.dual_angles && (
+                      <div className="space-y-1 rounded-lg bg-slate-900/70 border border-slate-800 p-2">
+                        <span className="text-[10px] font-bold uppercase text-emerald-300 block">
+                          Enfoque Dual (Ambas webs)
+                        </span>
+                        {study.dual_angles.kikegallego && (
+                          <p className="text-[11px] text-amber-200/90">
+                            <strong>kikegallego.com:</strong> {study.dual_angles.kikegallego}
+                          </p>
+                        )}
+                        {study.dual_angles.kigaldev && (
+                          <p className="text-[11px] text-cyan-200/90">
+                            <strong>kigaldev.com:</strong> {study.dual_angles.kigaldev}
+                          </p>
+                        )}
+                      </div>
+                    )}
                     {study.audience_pain_points && study.audience_pain_points.length > 0 && (
                       <div>
                         <span className="text-[10px] font-bold uppercase text-slate-400 block">

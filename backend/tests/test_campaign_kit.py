@@ -640,3 +640,39 @@ def test_analytics_connection_indicators_and_published_link_update() -> None:
             )
         finally:
             client.delete(f"/api/v1/projects/{pid}")
+
+
+def test_study_idea_adapts_to_kikegallego_kigaldev_and_both() -> None:
+    with TestClient(app) as client:
+        pid, _ = _create_sample_project(client)
+        try:
+            r_kike = client.post(
+                f"/api/v1/projects/{pid}/campaign-kit/study",
+                json={"target_site": "kikegallego"},
+            )
+            assert r_kike.status_code == 200, r_kike.text
+            d_kike = r_kike.json()
+            assert d_kike["idea_study"]["target_site"] == "kikegallego"
+            assert "kikegallego.com" in d_kike["kit"]["article_url"]
+
+            r_kdev = client.post(
+                f"/api/v1/projects/{pid}/campaign-kit/study",
+                json={"target_site": "kigaldev"},
+            )
+            assert r_kdev.status_code == 200, r_kdev.text
+            d_kdev = r_kdev.json()
+            assert d_kdev["idea_study"]["target_site"] == "kigaldev"
+            assert "kigaldev.com" in d_kdev["kit"]["article_url"]
+
+            r_both = client.post(
+                f"/api/v1/projects/{pid}/campaign-kit/study",
+                json={"target_site": "both"},
+            )
+            assert r_both.status_code == 200, r_both.text
+            d_both = r_both.json()
+            assert d_both["idea_study"]["target_site"] == "both"
+            assert "kikegallego" in (d_both["idea_study"].get("dual_angles") or {})
+            assert "kigaldev" in (d_both["idea_study"].get("dual_angles") or {})
+            assert "kikegallego.com" in (d_both["kit"]["article_payload"].get("secondary_article_url") or "")
+        finally:
+            client.delete(f"/api/v1/projects/{pid}")
