@@ -514,3 +514,61 @@ def test_campaign_publish_tracking_and_results_analytics() -> None:
             assert "Google Business" in channels
         finally:
             client.delete(f"/api/v1/projects/{pid}")
+
+
+def test_campaign_idea_study_and_skipped_channel_tracking() -> None:
+    with TestClient(app) as client:
+        pid, _ = _create_sample_project(client)
+        try:
+            study_resp = client.post(
+                f"/api/v1/projects/{pid}/campaign-kit/study",
+                json={
+                    "working_title": "Cómo automatizar el onboarding de clientes en pymes sin frenar al equipo",
+                    "context_notes": "Notas iniciales del caso real con tiempos medidos en pymes.",
+                    "run_web_research": False,
+                },
+            )
+            assert study_resp.status_code == 200, study_resp.text
+            data = study_resp.json()
+            study = data["idea_study"]
+            assert study["thesis"]
+            assert study["keyword"]
+            assert study["aeo_question"]
+            assert len(study["audience_pain_points"]) >= 2
+            assert len(study["key_takeaways"]) >= 3
+            assert len(study["reel_angles"]) == 3
+            assert study["target_site"] in ("kikegallego", "kigaldev")
+            assert "Notas iniciales del caso real" in data["context_notes"]
+            assert data["kit"]["article_payload"]["idea_study"]["thesis"] == study["thesis"]
+
+            upd = client.put(
+                f"/api/v1/projects/{pid}/campaign-kit",
+                json={
+                    "published_channels": {
+                        "linkedin": {
+                            "published": True,
+                            "published_url": "https://linkedin.com/posts/123",
+                        },
+                        "gmb": {
+                            "published": False,
+                            "skipped": True,
+                        },
+                    }
+                },
+            )
+            assert upd.status_code == 200, upd.text
+            pub_channels = upd.json()["published_channels"]
+            assert pub_channels["linkedin"]["published"] is True
+            assert pub_channels["linkedin"]["skipped"] is False
+            assert pub_channels["gmb"]["published"] is False
+            assert pub_channels["gmb"]["skipped"] is True
+
+            ov = client.get("/api/v1/analytics/overview")
+            assert ov.status_code == 200, ov.text
+            overview = ov.json()
+            proj_posts = [p for p in overview.get("published_posts", []) if p["project_id"] == pid]
+            channels = {p["channel"] for p in proj_posts}
+            assert "LinkedIn" in channels
+            assert "Google Business" not in channels
+        finally:
+            client.delete(f"/api/v1/projects/{pid}")

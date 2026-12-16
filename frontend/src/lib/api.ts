@@ -4,6 +4,7 @@ import type {
   AnalyticsOverview,
   AuditLogEntry,
   BestTimeHeatmapResponse,
+  BlogTargetSite,
   CampaignKit,
   CampaignStepId,
   ComposerPostCreateRequest,
@@ -18,6 +19,7 @@ import type {
   IdeaAIEvaluationResponse,
   IdeaChatRefineRequest,
   IdeaChatRefineResponse,
+  IdeaStudyPayload,
   KigalChatInteraction,
   KigalChatStatus,
   LeadMagnetItem,
@@ -947,6 +949,30 @@ export const apiClient = {
     }>(`/projects/${projectId}/campaign-kit/research`, {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  studyCampaignIdea: (
+    projectId: string,
+    payload?: {
+      working_title?: string;
+      context_notes?: string;
+      target_site?: BlogTargetSite;
+      run_web_research?: boolean;
+      research_url?: string;
+    }
+  ) =>
+    requestJson<{
+      kit: CampaignKit;
+      idea_study: IdeaStudyPayload;
+      working_title: string;
+      context_notes: string;
+      engine: string;
+      used_ai_llm: boolean;
+      research_provider?: string | null;
+      research_sources?: Array<{ title: string; url: string; snippet: string }>;
+    }>(`/projects/${projectId}/campaign-kit/study`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
     }),
 
   sendCampaignEmail: (

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 import html
 import re
 from typing import Any
@@ -1479,3 +1479,144 @@ async def generate_campaign_step_task(
         "char_count": len(fallback_gmb),
         "word_count": len(fallback_gmb.split()),
     }, "deterministic", False
+
+
+async def study_campaign_idea_task(
+    router: Any,
+    *,
+    working_title: str,
+    context_notes: str = "",
+    creator_profile: dict[str, Any] | None = None,
+    target_site: str | None = None,
+) -> tuple[dict[str, Any], str, bool]:
+    """Analyze a raw idea and return a structured omnichannel strategic dossier for Codex / Claude Code."""
+    profile = creator_profile or {}
+    niche = str(profile.get("niche") or "Digitalización, automatización e IA aplicada a pymes")
+    icp = str(profile.get("ideal_customer_profile") or "Dueños y gerentes de pymes")
+
+    rec_site, rec_reason = recommend_target_site(working_title, context_notes)
+    chosen_site = target_site if target_site in SITE_PROFILES else rec_site
+    site_cfg = SITE_PROFILES[chosen_site]
+    site_reason = (
+        rec_reason
+        if chosen_site == rec_site
+        else f"Web seleccionada manualmente: {site_cfg['domain']}."
+    )
+    valid_services = list(site_cfg["service_markers"])
+    default_service = str(site_cfg["default_service"])
+    slug = slugify_blog(working_title)
+    short_topic = _short_topic_phrase(working_title, 54)
+
+    prompt = (
+        f"Eres el Director Estratégico de Contenidos y Prompt Engineering de KigalContent.\n"
+        f"Analiza esta idea para alimentar 8 prompts especializados (Blog Web, LinkedIn, Reels, Carrusel IG, Email, Stories IG, Google Maps y X).\n"
+        f"{ANTI_SLOP_VOICE_RULES}"
+        f"WEB DESTINO: {site_cfg['domain']} ({site_cfg['focus']})\n"
+        f"IDEA: {working_title}\n"
+        f"CONTEXTO / FUENTES: {context_notes[:3500] or 'Sin notas adicionales.'}\n"
+        f"NICHO: {niche} · ICP: {icp}\n"
+        f"SERVICIO POR DEFECTO: {default_service} (opciones: {', '.join(valid_services[:5])})\n\n"
+        "Devuelve EXCLUSIVAMENTE JSON válido con:\n"
+        "{\n"
+        '  "thesis": "1-2 frases con la tesis central concreta y sin clichés de IA",\n'
+        '  "keyword": "keyword SEO principal exacta (3-6 palabras)",\n'
+        '  "aeo_question": "pregunta natural exacta que haría un gerente a ChatGPT o Google",\n'
+        '  "audience_pain_points": ["dolor operativo 1", "dolor operativo 2", "dolor operativo 3"],\n'
+        '  "key_takeaways": ["clave accionable 1", "clave accionable 2", "clave accionable 3", "clave accionable 4"],\n'
+        '  "reel_angles": ["Ángulo 1 (Problema/Gancho)", "Ángulo 2 (Sistema paso a paso)", "Ángulo 3 (Error común o caso con números)"],\n'
+        '  "recommended_channels": ["article", "linkedin", "reels", "carousel", "email", "stories", "gmb", "twitter"],\n'
+        f'  "servicio_relacionado": "{default_service}"\n'
+        "}"
+    )
+
+    parsed, provider = await router._invoke_json(
+        "blog_omnichannel_director", prompt, profile, max_tokens=2000
+    )
+
+    valid_channel_ids = {"article", "linkedin", "reels", "carousel", "email", "stories", "gmb", "twitter"}
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    def _clean_list(raw: Any, fallback: list[str], limit: int) -> list[str]:
+        if isinstance(raw, list):
+            items = [_humanize_spanish_text(str(x or ""), strip_markdown=True) for x in raw]
+            items = [x for x in items if x]
+            if items:
+                return items[:limit]
+        return fallback[:limit]
+
+    fallback_pains = [
+        f"Procesos manuales en torno a {short_topic.lower()} que consumen horas del equipo cada semana.",
+        "Falta de criterio claro para distinguir entre probar herramientas sueltas y montar un flujo medible.",
+        "Incertidumbre sobre retorno, plazos de implantación y qué paso dar primero sin frenar la operativa.",
+    ]
+    fallback_takeaways = [
+        f"Audita dónde se pierde tiempo o margen hoy antes de tocar nada sobre {short_topic.lower()}.",
+        "Empieza por un único proceso con responsable claro y métrica antes/después en 2 semanas.",
+        "Documenta entradas, excepciones y salida para que no dependa de una sola persona.",
+        f"Conecta la pieza editorial con un siguiente paso claro hacia {site_cfg['domain']}.",
+    ]
+    fallback_reels = [
+        f"Problema y gancho directo: el cuello de botella oculto de {short_topic.lower()}",
+        f"Sistema en 3 pasos para ordenar {short_topic.lower()} sin complicar al equipo",
+        "El error más caro que vemos en pymes al abordar este cambio (con números reales)",
+    ]
+
+    if parsed and isinstance(parsed, dict) and str(parsed.get("thesis") or "").strip():
+        thesis = _humanize_spanish_text(str(parsed.get("thesis") or ""), strip_markdown=True)
+        keyword = _smart_trim(
+            _humanize_spanish_text(str(parsed.get("keyword") or short_topic), strip_markdown=True),
+            60,
+        )
+        aeo_question = _humanize_spanish_text(
+            str(parsed.get("aeo_question") or f"¿Cómo aplicar {short_topic.lower()} de forma rentable en una pyme?"),
+            strip_markdown=True,
+        )
+        pains = _clean_list(parsed.get("audience_pain_points"), fallback_pains, 3)
+        takeaways = _clean_list(parsed.get("key_takeaways"), fallback_takeaways, 4)
+        reels = _clean_list(parsed.get("reel_angles"), fallback_reels, 3)
+        rec_channels_raw = parsed.get("recommended_channels")
+        rec_channels = (
+            [str(c).strip() for c in rec_channels_raw if str(c).strip() in valid_channel_ids]
+            if isinstance(rec_channels_raw, list)
+            else []
+        )
+        if not rec_channels:
+            rec_channels = ["article", "linkedin", "reels", "carousel", "email", "stories", "gmb", "twitter"]
+        srv = str(parsed.get("servicio_relacionado") or default_service).strip()
+        if not srv.startswith("/"):
+            srv = default_service
+        used_ai = provider != "deterministic"
+        engine_used = provider
+    else:
+        thesis = (
+            f"{short_topic} solo aporta retorno real en {_smart_trim(icp.lower(), 60)} "
+            f"cuando se traduce en un flujo medible conectado a decisiones concretas en {site_cfg['domain']}."
+        )
+        keyword = _smart_trim(short_topic.lower(), 55)
+        aeo_question = f"¿Cómo implantar {short_topic.lower()} en una pyme sin frenar la operativa diaria?"
+        pains = fallback_pains
+        takeaways = fallback_takeaways
+        reels = fallback_reels
+        rec_channels = ["article", "linkedin", "reels", "carousel", "email", "stories", "gmb", "twitter"]
+        srv = default_service
+        used_ai = False
+        engine_used = "deterministic"
+
+    study = {
+        "target_site": chosen_site,
+        "target_site_reason": site_reason,
+        "slug": slug,
+        "thesis": thesis,
+        "keyword": keyword,
+        "aeo_question": aeo_question,
+        "audience_pain_points": pains,
+        "key_takeaways": takeaways,
+        "reel_angles": reels,
+        "recommended_channels": rec_channels,
+        "servicio_relacionado": srv,
+        "cta_label": site_cfg["cta_label"],
+        "cta_url": f"https://{site_cfg['domain']}{srv}",
+        "studied_at": now_iso,
+        "engine": engine_used,
+    }
+    return study, engine_used, used_ai

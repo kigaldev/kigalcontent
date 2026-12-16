@@ -104,8 +104,8 @@ export function StudioNavigationDrawer({
         items: [
           {
             id: "campaign-wizard",
-            title: "Fábrica 8 Pasos",
-            description: "Artículo web, LinkedIn, Reels, Carrusel, Email, Stories, Google y X",
+            title: "Prompt Engineer (8 Pasos)",
+            description: "Estudia tu idea, copia prompts maestros para Claude Code / Codex y mide resultados",
             icon: Sparkles,
             tab: "campaign-wizard",
             badge: "PRINCIPAL",

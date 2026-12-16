@@ -727,9 +727,28 @@ export type CampaignStepId =
 
 export type BlogTargetSite = "kigaldev" | "kikegallego";
 
+export interface IdeaStudyPayload {
+  target_site?: BlogTargetSite;
+  target_site_reason?: string;
+  slug?: string;
+  thesis?: string;
+  keyword?: string;
+  aeo_question?: string;
+  audience_pain_points?: string[];
+  key_takeaways?: string[];
+  reel_angles?: string[];
+  recommended_channels?: CampaignStepId[];
+  servicio_relacionado?: string;
+  cta_label?: string;
+  cta_url?: string;
+  studied_at?: string;
+  engine?: string;
+}
+
 export interface BlogArticlePayload {
   target_site?: BlogTargetSite;
   target_site_reason?: string;
+  idea_study?: IdeaStudyPayload;
   title?: string;
   seo_title?: string;
   slug?: string;
@@ -854,6 +873,7 @@ export interface TwitterCampaignPayload {
 
 export interface PublishedChannelStatus {
   published: boolean;
+  skipped?: boolean;
   published_url?: string;
   published_at?: string | null;
   notes?: string;

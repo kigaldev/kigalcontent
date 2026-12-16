@@ -82,9 +82,9 @@ interface ToolMeta {
 
 const TOOL_META: Record<ActiveStudioTab, ToolMeta> = {
   "campaign-wizard": {
-    title: "Fábrica de Contenido (8 Pasos)",
+    title: "Prompt Engineer Maestro (8 Pasos)",
     description:
-      "Crea el artículo SEO/GEO/AEO de tu web, previsualiza cada canal y copia los textos o prompts listos para Claude Code / Codex.",
+      "Estudia tu idea, inyecta contexto y Banco de Inspiración, copia el prompt exacto para Claude Code / Codex en cada canal y mide resultados.",
     icon: Sparkles,
   },
   "inspiration-bank": {

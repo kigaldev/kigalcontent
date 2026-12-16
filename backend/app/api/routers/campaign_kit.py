@@ -32,6 +32,7 @@ from app.services.llm.campaign_kit_generator import (
     generate_campaign_step_task,
     render_email_html,
     slugify_blog,
+    study_campaign_idea_task,
 )
 from app.services.publishing_scheduler import resolve_effective_social_credential
 from app.services.skill_llm_router import get_llm_router
@@ -198,6 +199,7 @@ async def update_campaign_kit(
             if step_key not in valid_steps or not isinstance(raw_entry, dict):
                 continue
             is_pub = bool(raw_entry.get("published", False))
+            is_skipped = False if is_pub else bool(raw_entry.get("skipped", False))
             pub_url = str(raw_entry.get("published_url") or "").strip()
             pub_at = raw_entry.get("published_at")
             if is_pub and not pub_at:
@@ -206,6 +208,7 @@ async def update_campaign_kit(
                 pub_at = None
             normalized_pub[step_key] = {
                 "published": is_pub,
+                "skipped": is_skipped,
                 "published_url": pub_url,
                 "published_at": str(pub_at) if pub_at else None,
                 "notes": str(raw_entry.get("notes") or "").strip(),
@@ -327,6 +330,103 @@ async def research_campaign_topic_endpoint(
         "sources": result.get("sources", []),
         "summary_markdown": summary_md,
         "context_notes": project.context_notes or "",
+    }
+
+
+@router.post("/projects/{project_id}/campaign-kit/study")
+async def study_campaign_idea_endpoint(
+    project_id: uuid.UUID,
+    payload: dict[str, Any] | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Analyze the project idea (optionally running web research) and build a strategic dossier for all 8 prompts."""
+    body = payload or {}
+    project, kit = await _get_or_create_kit(project_id, db)
+
+    if body.get("working_title") is not None:
+        wt = str(body.get("working_title") or "").strip()
+        if wt:
+            project.working_title = wt[:255]
+    if body.get("context_notes") is not None:
+        project.context_notes = str(body.get("context_notes") or "").strip()[:12000]
+
+    research_provider: str | None = None
+    research_sources: list[dict[str, str]] = []
+    run_web_research = bool(body.get("run_web_research", False))
+    research_url = str(body.get("research_url") or "").strip()
+
+    if run_web_research or research_url:
+        firecrawl_key, _, _, _ = await resolve_effective_social_credential(db, "firecrawl")
+        try:
+            res = await research_topic_or_url(
+                query="" if research_url else project.working_title,
+                url=research_url,
+                api_key=firecrawl_key,
+            )
+            research_provider = str(res.get("provider") or "jina_reader")
+            research_sources = list(res.get("sources") or [])
+            summary_md = str(res.get("summary_markdown") or "").strip()
+            if summary_md:
+                header = f"\n\n--- INVESTIGACIÓN WEB ({research_provider.upper()}) ---\n"
+                existing = (project.context_notes or "").strip()
+                project.context_notes = f"{existing}{header}{summary_md}".strip()[:12000]
+        except Exception:
+            research_provider = "unavailable"
+
+    llm_router = get_llm_router()
+    await llm_router.sync_from_db(db)
+    _, profile_dict = await get_creator_profile_row_or_default(db)
+
+    raw_site = body.get("target_site")
+    target_site = str(raw_site).strip() if raw_site in SITE_PROFILES else None
+
+    study, engine_used, used_ai = await study_campaign_idea_task(
+        llm_router,
+        working_title=project.working_title,
+        context_notes=project.context_notes or "",
+        creator_profile=profile_dict,
+        target_site=target_site,
+    )
+
+    prev_art = dict(kit.article_payload or {})
+    prev_art.update(
+        {
+            "target_site": study["target_site"],
+            "target_site_reason": study["target_site_reason"],
+            "keyword": study["keyword"],
+            "servicio_relacionado": study["servicio_relacionado"],
+            "cta_label": study["cta_label"],
+            "cta_url": study["cta_url"],
+            "idea_study": study,
+        }
+    )
+    kit.article_payload = prev_art
+
+    if kit.article_status != "PUBLISHED":
+        new_slug = slugify_blog(str(study.get("slug") or kit.article_slug or project.working_title))
+        kit.article_slug = new_slug
+        if study["target_site"] == "kikegallego":
+            base_url = SITE_PROFILES["kikegallego"]["public_base"]
+        else:
+            _, urn, _, acc_name = await resolve_effective_social_credential(db, "website_blog")
+            cfg = parse_website_blog_config(urn, acc_name)
+            base_url = cfg["public_base"]
+        kit.article_url = f"{base_url}/{new_slug}"
+        _propagate_article_url(kit, kit.article_url)
+
+    await db.commit()
+    await db.refresh(project)
+    await db.refresh(kit)
+
+    return {
+        "kit": CampaignKitResponse.model_validate(kit).model_dump(mode="json"),
+        "idea_study": study,
+        "working_title": project.working_title,
+        "context_notes": project.context_notes or "",
+        "engine": engine_used,
+        "used_ai_llm": used_ai,
+        "research_provider": research_provider,
+        "research_sources": research_sources,
     }
 
 
