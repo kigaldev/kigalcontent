@@ -46,6 +46,7 @@ interface IdeaStudyPanelProps {
   openManualIdeaSignal?: number;
   selectedSite: BlogTargetSite;
   contextNotesDraft: string;
+  firecrawlConnected?: boolean;
   onChangeContextNotesDraft: (notes: string) => void;
   onSelectProject: (project: ContentProject) => void;
   onCreateManualIdea: (title: string, notes: string, autoStudy: boolean) => Promise<boolean>;
@@ -63,6 +64,7 @@ export function IdeaStudyPanel({
   openManualIdeaSignal = 0,
   selectedSite,
   contextNotesDraft,
+  firecrawlConnected = false,
   onChangeContextNotesDraft,
   onSelectProject,
   onCreateManualIdea,
@@ -409,6 +411,23 @@ export function IdeaStudyPanel({
 
           {/* Web Research (Firecrawl) + Study Idea Actions */}
           <div className="rounded-xl border border-slate-800 bg-[#050811] p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                <Search className="w-3.5 h-3.5 text-cyan-400" />
+                Investigación Web y Estudio de la Idea
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  firecrawlConnected
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : "border-slate-700 bg-slate-900 text-slate-400"
+                }`}
+              >
+                {firecrawlConnected
+                  ? "✓ Firecrawl API conectada"
+                  : "Web Reader gratuito activo (sin API Key)"}
+              </span>
+            </div>
             <div className="flex flex-col lg:flex-row gap-2 items-stretch lg:items-center">
               <input
                 type="text"

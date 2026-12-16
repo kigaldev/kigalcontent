@@ -68,7 +68,11 @@ class Settings(BaseSettings):
     """Application settings with Pydantic v2 validation."""
 
     model_config = SettingsConfigDict(
-        env_file=(str(DEFAULT_REPO_ROOT / ".env"), ".env"),
+        env_file=(
+            str(DEFAULT_REPO_ROOT / "studio" / ".env"),
+            str(DEFAULT_REPO_ROOT / ".env"),
+            ".env",
+        ),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -203,6 +207,7 @@ class Settings(BaseSettings):
     # External APIs & Social Connectors
     anthropic_api_key: str = Field(default="")
     brave_api_key: str = Field(default="")
+    firecrawl_api_key: str = Field(default="")
     youtube_access_token: str = Field(default="")
     instagram_access_token: str = Field(default="")
     instagram_business_account_id: str = Field(default="")

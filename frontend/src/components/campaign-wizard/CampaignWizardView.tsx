@@ -14,6 +14,10 @@ import {
 } from "lucide-react";
 import { apiClient, type InspirationReferenceItem } from "@/lib/api";
 import {
+  getStepPlatformConnection,
+  type SocialCredsMap,
+} from "@/lib/platformConnectionStatus";
+import {
   buildFullCampaignMasterBrief,
   buildMasterChannelPrompt,
   CHANNEL_PROMPT_SPECS,
@@ -67,6 +71,7 @@ export function CampaignWizardView({
     analytics,
     setSelectedProjectId,
     navigateToTool,
+    setConnectionsSubTab,
     showToast,
   } = useEngineStore(
     useShallow((s) => ({
@@ -77,6 +82,7 @@ export function CampaignWizardView({
       analytics: s.analytics,
       setSelectedProjectId: s.setSelectedProjectId,
       navigateToTool: s.navigateToTool,
+      setConnectionsSubTab: s.setConnectionsSubTab,
       showToast: s.showToast,
     }))
   );
@@ -103,6 +109,7 @@ export function CampaignWizardView({
 
   const [inspirations, setInspirations] = useState<InspirationReferenceItem[]>([]);
   const [selectedInspirationIds, setSelectedInspirationIds] = useState<string[]>([]);
+  const [socialCreds, setSocialCreds] = useState<SocialCredsMap>({});
 
   useEffect(() => {
     setContextNotesDraft(activeProject?.context_notes || "");
@@ -149,6 +156,15 @@ export function CampaignWizardView({
       })
       .catch(() => {
         // optional inspiration bank
+      });
+    apiClient
+      .getSocialCredentials()
+      .then((res) => {
+        if (!active) return;
+        setSocialCreds(res.channels || {});
+      })
+      .catch(() => {
+        // optional credentials status
       });
     return () => {
       active = false;
@@ -536,10 +552,12 @@ export function CampaignWizardView({
           {WIZARD_STEPS.map((st, idx) => {
             const selected = idx === activeStepIdx;
             const status = getStepTrackingState(st.id);
+            const connInfo = getStepPlatformConnection(st.id, socialCreds);
             return (
               <button
                 key={st.id}
                 type="button"
+                title={connInfo.statusLabel}
                 onClick={() => setActiveStepIdx(idx)}
                 className={`rounded-xl border px-3 py-2.5 text-left transition flex items-center gap-2 ${
                   selected
@@ -570,7 +588,12 @@ export function CampaignWizardView({
                     st.num
                   )}
                 </span>
-                <span className="text-xs font-bold truncate">{st.shortTitle}</span>
+                <span className="text-xs font-bold truncate flex-1">{st.shortTitle}</span>
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    connInfo.connected ? "bg-emerald-400" : "bg-amber-400/70"
+                  }`}
+                />
               </button>
             );
           })}
@@ -587,6 +610,7 @@ export function CampaignWizardView({
         openManualIdeaSignal={openManualIdeaSignal}
         selectedSite={selectedSite}
         contextNotesDraft={contextNotesDraft}
+        firecrawlConnected={Boolean(socialCreds.firecrawl?.configured)}
         onChangeContextNotesDraft={setContextNotesDraft}
         onSelectProject={handleSelectProject}
         onCreateManualIdea={handleCreateManualIdea}
@@ -658,6 +682,11 @@ export function CampaignWizardView({
             suggestedUrl={activeStep.id === "article" ? kit.article_url : ""}
             saving={saving}
             existingMetrics={existingMetricsForActiveStep}
+            connectionInfo={getStepPlatformConnection(activeStep.id, socialCreds)}
+            onOpenConnections={(subTab) => {
+              if (subTab) setConnectionsSubTab(subTab);
+              navigateToTool("connections-apis");
+            }}
             onUpdate={(nextStatus) => void handleUpdatePublishStatus(activeStep.id, nextStatus)}
             onMetricsSaved={onRefresh}
           />

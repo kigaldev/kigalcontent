@@ -378,6 +378,13 @@ export interface AnalyticsOverview {
     completion_rate: number | null;
     has_metrics: boolean;
     metrics_source: string;
+    step_id?: CampaignStepId | null;
+    platform_connected?: boolean;
+    can_auto_fetch_metrics?: boolean;
+    missing_url?: boolean;
+    results_tool_label?: string;
+    results_tool_url?: string;
+    connect_supported?: boolean;
   }>;
   campaign_summaries?: Array<{
     project_id: string;

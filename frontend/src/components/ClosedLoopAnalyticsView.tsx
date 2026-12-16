@@ -10,9 +10,11 @@ import {
   CheckCircle2,
   ExternalLink,
   Globe,
+  Link2,
   Loader2,
   MousePointerClick,
   PenLine,
+  Plug,
   RefreshCw,
   Rocket,
   Sparkles,
@@ -44,6 +46,7 @@ export function ClosedLoopAnalyticsView({
     analytics,
     backendOnline,
     setActiveTab,
+    setConnectionsSubTab,
     setSelectedProjectId,
     showToast,
   } = useEngineStore(
@@ -51,6 +54,7 @@ export function ClosedLoopAnalyticsView({
       analytics: s.analytics,
       backendOnline: s.backendOnline,
       setActiveTab: s.setActiveTab,
+      setConnectionsSubTab: s.setConnectionsSubTab,
       setSelectedProjectId: s.setSelectedProjectId,
       showToast: s.showToast,
     }))
@@ -59,7 +63,11 @@ export function ClosedLoopAnalyticsView({
   const [windowType, setWindowType] = useState<"24h" | "7d" | "30d">("7d");
   const [syncing, setSyncing] = useState(false);
   const [syncWarnings, setSyncWarnings] = useState<string[]>([]);
+  const [postFilter, setPostFilter] = useState<"all" | "with_metrics" | "needs_action">("all");
   const [editingPostKey, setEditingPostKey] = useState<string | null>(null);
+  const [editingLinkKey, setEditingLinkKey] = useState<string | null>(null);
+  const [linkDraft, setLinkDraft] = useState("");
+  const [savingLink, setSavingLink] = useState(false);
   const [manualViews, setManualViews] = useState(0);
   const [manualClicks, setManualClicks] = useState(0);
   const [manualLikes, setManualLikes] = useState(0);
@@ -70,6 +78,28 @@ export function ClosedLoopAnalyticsView({
   const [cloningTitle, setCloningTitle] = useState<string | null>(null);
 
   const publishedPosts = useMemo(() => analytics?.published_posts ?? [], [analytics?.published_posts]);
+  const filteredPublishedPosts = useMemo(() => {
+    if (postFilter === "with_metrics") {
+      return publishedPosts.filter((p) => p.has_metrics);
+    }
+    if (postFilter === "needs_action") {
+      return publishedPosts.filter(
+        (p) => p.missing_url || !p.canonical_url || !p.can_auto_fetch_metrics
+      );
+    }
+    return publishedPosts;
+  }, [publishedPosts, postFilter]);
+  const withMetricsCount = useMemo(
+    () => publishedPosts.filter((p) => p.has_metrics).length,
+    [publishedPosts]
+  );
+  const needsActionCount = useMemo(
+    () =>
+      publishedPosts.filter(
+        (p) => p.missing_url || !p.canonical_url || !p.can_auto_fetch_metrics
+      ).length,
+    [publishedPosts]
+  );
   const campaignSummaries = useMemo(
     () => analytics?.campaign_summaries ?? [],
     [analytics?.campaign_summaries]
@@ -177,6 +207,26 @@ export function ClosedLoopAnalyticsView({
       showToast("error", err instanceof Error ? err.message : "Error guardando métricas");
     } finally {
       setSavingManual(false);
+    }
+  };
+
+  const handleSavePublishedLink = async (item: PublishedPostItem) => {
+    setSavingLink(true);
+    try {
+      await apiClient.updatePublishedLink({
+        project_id: item.project_id,
+        channel: item.channel,
+        post_id: item.post_id,
+        canonical_url: linkDraft.trim(),
+      });
+      setEditingLinkKey(null);
+      setLinkDraft("");
+      await onRefresh();
+      showToast("success", `Enlace guardado para ${item.channel}.`);
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "No se pudo guardar el enlace");
+    } finally {
+      setSavingLink(false);
     }
   };
 
@@ -457,34 +507,79 @@ export function ClosedLoopAnalyticsView({
       {/* Section 2: Channel Breakdown + Published Posts Detail */}
       <div className="grid gap-6 lg:grid-cols-12 items-start">
         <div className="lg:col-span-8 bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Activity className="w-4 h-4 text-emerald-400" />
-            Detalle por Canal y Registro Rápido de Métricas ({publishedPosts.length})
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Activity className="w-4 h-4 text-emerald-400" />
+              Publicaciones Confirmadas y Registro de Métricas ({publishedPosts.length})
+            </h3>
+            <div className="flex flex-wrap gap-1.5 text-[11px]">
+              {[
+                { id: "all" as const, label: `Todas (${publishedPosts.length})` },
+                { id: "with_metrics" as const, label: `Con datos (${withMetricsCount})` },
+                { id: "needs_action" as const, label: `Sin enlace o API (${needsActionCount})` },
+              ].map((flt) => (
+                <button
+                  key={flt.id}
+                  type="button"
+                  onClick={() => setPostFilter(flt.id)}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                    postFilter === flt.id
+                      ? "bg-cyan-500 text-slate-950"
+                      : "bg-slate-950 border border-slate-800 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {flt.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
-          {publishedPosts.length === 0 ? (
+          {filteredPublishedPosts.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-800 p-6 text-xs text-slate-500 text-center">
-              Sin publicaciones registradas todavía. Marca canales como publicados en la Fábrica de 8 Pasos para empezar a medirlos aquí.
+              {publishedPosts.length === 0
+                ? "Sin publicaciones registradas todavía. Marca canales como publicados en la Fábrica de 8 Pasos para empezar a medirlos aquí."
+                : "No hay publicaciones en este filtro."}
             </div>
           ) : (
             <div className="space-y-2.5">
-              {publishedPosts.map((item, idx) => {
+              {filteredPublishedPosts.map((item, idx) => {
                 const key = item.post_id ?? `${item.project_id}-${item.channel}-${idx}`;
                 const isEditing = editingPostKey === key;
+                const isEditingLink = editingLinkKey === key;
+                const safeItemUrl = toSafeHttpUrl(item.canonical_url);
+                const safeToolUrl = toSafeHttpUrl(item.results_tool_url);
+                const missingUrl = Boolean(item.missing_url ?? !item.canonical_url);
                 return (
                   <div
                     key={key}
                     className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 space-y-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-500/15 text-blue-300 border border-blue-400/30">
                             {item.channel}
                           </span>
                           {item.asset_code && (
                             <span className="text-[11px] font-mono text-cyan-300 font-semibold">
                               {item.asset_code}
+                            </span>
+                          )}
+                          {item.can_auto_fetch_metrics ? (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                              ✓ API conectada
+                            </span>
+                          ) : (
+                            <span
+                              className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-200 border border-amber-500/30"
+                              title="Este canal no extrae métricas automáticamente; puedes abrir su herramienta o anotarlas aquí"
+                            >
+                              ⚠ Sin extracción auto
+                            </span>
+                          )}
+                          {missingUrl && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-orange-500/15 text-orange-200 border border-orange-500/30">
+                              ⚠ Falta enlace
                             </span>
                           )}
                           {item.published_at && (
@@ -496,19 +591,66 @@ export function ClosedLoopAnalyticsView({
                               })}
                             </span>
                           )}
-                          {toSafeHttpUrl(item.canonical_url) && (
+                        </div>
+                        <div className="text-xs font-semibold text-white truncate">
+                          {item.title}
+                        </div>
+
+                        {/* Link & Tool Action Strip */}
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
+                          {safeItemUrl && (
                             <a
-                              href={toSafeHttpUrl(item.canonical_url)!}
+                              href={safeItemUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300 underline"
+                              className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 underline"
                             >
                               Ver publicación <ExternalLink className="w-3 h-3" />
                             </a>
                           )}
-                        </div>
-                        <div className="text-xs font-semibold text-white truncate">
-                          {item.title}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isEditingLink) {
+                                setEditingLinkKey(null);
+                              } else {
+                                setEditingLinkKey(key);
+                                setLinkDraft(item.canonical_url || "");
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold transition ${
+                              missingUrl
+                                ? "border-orange-400/50 bg-orange-500/15 text-orange-200 hover:bg-orange-500/25"
+                                : "border-slate-700 bg-slate-900 text-slate-300 hover:border-cyan-400"
+                            }`}
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>{missingUrl ? "Añadir enlace" : "Editar enlace"}</span>
+                          </button>
+                          {safeToolUrl && (
+                            <a
+                              href={safeToolUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-700 bg-slate-900 hover:border-cyan-400 text-cyan-200 font-semibold transition"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>{item.results_tool_label || "Abrir estadísticas"}</span>
+                            </a>
+                          )}
+                          {!item.platform_connected && item.connect_supported && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConnectionsSubTab("social-apis");
+                                setActiveTab("connections-apis");
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-400/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 font-semibold transition"
+                            >
+                              <Plug className="w-3 h-3" />
+                              <span>Conectar herramienta</span>
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -543,6 +685,35 @@ export function ClosedLoopAnalyticsView({
                         </button>
                       </div>
                     </div>
+
+                    {isEditingLink && (
+                      <div className="flex flex-col sm:flex-row gap-2 pt-2.5 border-t border-slate-800 items-stretch sm:items-center">
+                        <input
+                          type="url"
+                          value={linkDraft}
+                          onChange={(e) => setLinkDraft(e.target.value)}
+                          placeholder="https://... pega el enlace exacto donde se publicó"
+                          className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-1.5 text-xs font-mono text-cyan-200 focus:outline-none focus:border-cyan-400"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={savingLink}
+                            onClick={() => void handleSavePublishedLink(item)}
+                            className="px-3.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 disabled:opacity-50 text-slate-950 font-bold text-xs transition"
+                          >
+                            {savingLink ? "Guardando..." : "Guardar enlace"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingLinkKey(null)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 text-xs text-slate-300"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {isEditing && (
                       <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 pt-2.5 border-t border-slate-800 items-end">
@@ -659,18 +830,31 @@ export function ClosedLoopAnalyticsView({
 
           {channelConnections.length > 0 && (
             <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-2.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Lectura Automática de APIs
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Estado de Conexiones para Resultados
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConnectionsSubTab("social-apis");
+                    setActiveTab("connections-apis");
+                  }}
+                  className="text-[11px] font-bold text-cyan-300 hover:underline"
+                >
+                  Configurar
+                </button>
+              </div>
               {channelConnections.map((conn) => (
                 <div
                   key={conn.channel}
-                  className="flex items-center justify-between text-xs rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2"
+                  className="flex items-center justify-between gap-2 text-xs rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2"
+                  title={conn.note}
                 >
                   <span className="font-semibold text-white">{conn.channel}</span>
                   <span
                     className={`inline-flex items-center gap-1 text-[11px] font-bold ${
-                      conn.connected ? "text-emerald-300" : "text-slate-500"
+                      conn.connected ? "text-emerald-300" : "text-amber-300/80"
                     }`}
                   >
                     {conn.connected ? (
@@ -678,7 +862,7 @@ export function ClosedLoopAnalyticsView({
                         <CheckCircle2 className="w-3.5 h-3.5" /> Conectado
                       </>
                     ) : (
-                      "Manual"
+                      "Manual / Configurar"
                     )}
                   </span>
                 </div>

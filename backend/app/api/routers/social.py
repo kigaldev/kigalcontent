@@ -589,7 +589,7 @@ async def list_social_credentials(db: AsyncSession = Depends(get_db)) -> dict[st
         "anthropic_claude": (settings.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY") or "", ""),
         "canva": (os.environ.get("CANVA_ACCESS_TOKEN") or "", ""),
         "apify": (os.environ.get("APIFY_API_TOKEN") or "", ""),
-        "firecrawl": (os.environ.get("FIRECRAWL_API_KEY") or "", ""),
+        "firecrawl": (settings.firecrawl_api_key or os.environ.get("FIRECRAWL_API_KEY") or "", ""),
         "website_blog": (os.environ.get("WEBSITE_BLOG_TOKEN") or "", os.environ.get("WEBSITE_BLOG_TARGET") or ""),
         "email_brevo": (os.environ.get("BREVO_API_KEY") or "", os.environ.get("BREVO_LIST_ID") or ""),
         "google_business": (os.environ.get("GOOGLE_BUSINESS_TOKEN") or "", os.environ.get("GOOGLE_BUSINESS_TARGET") or ""),

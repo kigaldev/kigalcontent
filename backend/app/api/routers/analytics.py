@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import urllib.parse
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
@@ -14,8 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_default_workspace, record_audit
 from app.api.ws import broadcaster
+from app.core.config import get_settings
 from app.core.crypto import decrypt_secret
-from app.core.url_safety import sanitize_upstream_error
+from app.core.url_safety import sanitize_upstream_error, validate_safe_http_url
 from app.db.session import get_db
 from app.models.entities import (
     CampaignKit,
@@ -51,6 +54,137 @@ def _decrypted_cred_token(cred: SocialCredential | None) -> str:
         return decrypt_secret(cred.access_token.strip())
     except ValueError:
         return ""
+
+
+CHANNEL_METRICS_TOOL_MAP: dict[str, dict[str, Any]] = {
+    "Blog Web": {
+        "step_id": "article",
+        "cred_keys": ("website_blog",),
+        "auto_fetch": False,
+        "tool_label": "Google Search Console / GA4",
+        "tool_url": "https://search.google.com/search-console",
+        "connect_supported": True,
+    },
+    "LinkedIn": {
+        "step_id": "linkedin",
+        "cred_keys": ("linkedin",),
+        "auto_fetch": True,
+        "tool_label": "LinkedIn Analytics",
+        "tool_url": "https://www.linkedin.com/analytics/",
+        "connect_supported": True,
+    },
+    "Reels / Vídeo": {
+        "step_id": "reels",
+        "cred_keys": ("instagram", "youtube", "tiktok"),
+        "auto_fetch": True,
+        "tool_label": "IG / TikTok / YouTube Studio",
+        "tool_url": "https://business.facebook.com/latest/insights",
+        "connect_supported": True,
+    },
+    "Instagram Carrusel": {
+        "step_id": "carousel",
+        "cred_keys": ("instagram",),
+        "auto_fetch": True,
+        "tool_label": "Instagram Insights",
+        "tool_url": "https://business.facebook.com/latest/insights",
+        "connect_supported": True,
+    },
+    "Email Newsletter": {
+        "step_id": "email",
+        "cred_keys": ("email_brevo",),
+        "auto_fetch": False,
+        "tool_label": "Brevo / Hostinger Webmail",
+        "tool_url": "https://app.brevo.com/",
+        "connect_supported": True,
+    },
+    "Instagram Stories": {
+        "step_id": "stories",
+        "cred_keys": ("instagram",),
+        "auto_fetch": True,
+        "tool_label": "Instagram Insights (24h)",
+        "tool_url": "https://business.facebook.com/latest/insights",
+        "connect_supported": True,
+    },
+    "Google Business": {
+        "step_id": "gmb",
+        "cred_keys": ("google_business",),
+        "auto_fetch": False,
+        "tool_label": "Google Business Profile",
+        "tool_url": "https://business.google.com/",
+        "connect_supported": True,
+    },
+    "X / Twitter": {
+        "step_id": "twitter",
+        "cred_keys": (),
+        "auto_fetch": False,
+        "tool_label": "X Analytics",
+        "tool_url": "https://analytics.x.com/",
+        "connect_supported": False,
+    },
+    "Instagram": {
+        "step_id": "carousel",
+        "cred_keys": ("instagram",),
+        "auto_fetch": True,
+        "tool_label": "Instagram Insights",
+        "tool_url": "https://business.facebook.com/latest/insights",
+        "connect_supported": True,
+    },
+    "YouTube": {
+        "step_id": "reels",
+        "cred_keys": ("youtube",),
+        "auto_fetch": True,
+        "tool_label": "YouTube Studio",
+        "tool_url": "https://studio.youtube.com/",
+        "connect_supported": True,
+    },
+    "TikTok": {
+        "step_id": "reels",
+        "cred_keys": ("tiktok",),
+        "auto_fetch": True,
+        "tool_label": "TikTok Studio Analytics",
+        "tool_url": "https://www.tiktok.com/tiktokstudio/analytics",
+        "connect_supported": True,
+    },
+    "X": {
+        "step_id": "twitter",
+        "cred_keys": (),
+        "auto_fetch": False,
+        "tool_label": "X Analytics",
+        "tool_url": "https://analytics.x.com/",
+        "connect_supported": False,
+    },
+}
+
+
+def _build_channel_metrics_meta(
+    channel: str,
+    canonical_url: str | None,
+    cred_connected: dict[str, bool],
+) -> dict[str, Any]:
+    spec = CHANNEL_METRICS_TOOL_MAP.get(
+        channel,
+        {
+            "step_id": None,
+            "cred_keys": (),
+            "auto_fetch": False,
+            "tool_label": f"Estadísticas de {channel}",
+            "tool_url": "",
+            "connect_supported": False,
+        },
+    )
+    cred_keys = tuple(spec.get("cred_keys") or ())
+    platform_connected = any(cred_connected.get(k, False) for k in cred_keys)
+    can_auto_fetch = bool(spec.get("auto_fetch")) and platform_connected
+    has_url = bool((canonical_url or "").strip())
+    return {
+        "step_id": spec.get("step_id"),
+        "platform_connected": platform_connected,
+        "can_auto_fetch_metrics": can_auto_fetch,
+        "missing_url": not has_url,
+        "results_tool_label": str(spec.get("tool_label") or f"Métricas de {channel}"),
+        "results_tool_url": str(spec.get("tool_url") or ""),
+        "connect_supported": bool(spec.get("connect_supported")),
+    }
 
 
 @router.get("/analytics/overview")
@@ -212,6 +346,40 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
                 }
             )
 
+    settings = get_settings()
+    db_creds = {
+        c.channel.lower(): c
+        for c in (await db.execute(select(SocialCredential))).scalars().all()
+    }
+    li_ok = bool(_decrypted_cred_token(db_creds.get("linkedin")) or (settings.linkedin_access_token and not settings.linkedin_access_token.startswith("test_")))
+    ig_ok = bool(_decrypted_cred_token(db_creds.get("instagram")) or (settings.instagram_access_token and not settings.instagram_access_token.startswith("test_")))
+    yt_ok = bool(_decrypted_cred_token(db_creds.get("youtube")) or (settings.youtube_access_token and not settings.youtube_access_token.startswith("test_")))
+    tt_ok = bool(_decrypted_cred_token(db_creds.get("tiktok")) or (settings.tiktok_access_token and not settings.tiktok_access_token.startswith("test_")))
+    web_ok = bool(_decrypted_cred_token(db_creds.get("website_blog")) or os.environ.get("WEBSITE_BLOG_TOKEN"))
+    email_ok = bool(_decrypted_cred_token(db_creds.get("email_brevo")) or os.environ.get("BREVO_API_KEY"))
+    gmb_ok = bool(_decrypted_cred_token(db_creds.get("google_business")) or os.environ.get("GOOGLE_BUSINESS_TOKEN"))
+    fc_ok = bool(_decrypted_cred_token(db_creds.get("firecrawl")) or settings.firecrawl_api_key or os.environ.get("FIRECRAWL_API_KEY"))
+
+    cred_connected = {
+        "linkedin": li_ok,
+        "instagram": ig_ok,
+        "youtube": yt_ok,
+        "tiktok": tt_ok,
+        "website_blog": web_ok,
+        "email_brevo": email_ok,
+        "google_business": gmb_ok,
+        "firecrawl": fc_ok,
+    }
+
+    for item in published_items:
+        item.update(
+            _build_channel_metrics_meta(
+                str(item.get("channel") or ""),
+                item.get("canonical_url"),
+                cred_connected,
+            )
+        )
+
     # Aggregate campaign-level summaries (from CampaignKit + live metrics)
     items_by_proj: dict[str, list[dict[str, Any]]] = {}
     for item in published_items:
@@ -254,15 +422,6 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
             }
         )
 
-    db_creds = {
-        c.channel.lower(): c
-        for c in (await db.execute(select(SocialCredential))).scalars().all()
-    }
-    li_ok = bool(_decrypted_cred_token(db_creds.get("linkedin")))
-    ig_ok = bool(_decrypted_cred_token(db_creds.get("instagram")))
-    yt_ok = bool(_decrypted_cred_token(db_creds.get("youtube")))
-    tt_ok = bool(_decrypted_cred_token(db_creds.get("tiktok")))
-
     channel_connections = [
         {
             "channel": "LinkedIn",
@@ -270,9 +429,9 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
             "account_name": db_creds["linkedin"].account_name if db_creds.get("linkedin") else "",
             "auto_sync_supported": True,
             "note": (
-                "Conectado para publicar. LinkedIn restringe impresiones automáticas al permiso aprobado «Community Management API (r_member_postAnalytics)»; si devuelve 403 puedes registrar métricas en 1 clic abajo."
+                "Conectado. Si LinkedIn restringe lectura automática por permiso Community Management, usa el botón de LinkedIn Analytics o anota métricas en 1 clic."
                 if li_ok
-                else "Conecta tu token OAuth de LinkedIn en Conexiones Oficiales."
+                else "Conecta tu token OAuth de LinkedIn en Ajustes -> Lectura de Métricas."
             ),
         },
         {
@@ -283,7 +442,7 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
             "note": (
                 "Listo para sincronizar reproducciones, alcance, likes, comentarios, guardados y compartidos vía Meta Graph API."
                 if ig_ok
-                else "Conecta tu cuenta Instagram Business/Creator en Conexiones Oficiales."
+                else "Conecta tu cuenta Instagram Business/Creator en Ajustes -> Lectura de Métricas."
             ),
         },
         {
@@ -294,7 +453,7 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
             "note": (
                 "Listo para sincronizar visualizaciones, likes y comentarios vía YouTube Data API v3."
                 if yt_ok
-                else "Pendiente: conecta YouTube OAuth (youtube.readonly) en Conexiones Oficiales."
+                else "Pendiente: conecta YouTube OAuth (youtube.readonly) en Ajustes."
             ),
         },
         {
@@ -305,8 +464,36 @@ async def analytics_overview(db: AsyncSession = Depends(get_db)) -> dict[str, An
             "note": (
                 "Listo para sincronizar vistas, likes, comentarios y compartidos vía TikTok Display API."
                 if tt_ok
-                else "Pendiente: conecta TikTok API (video.list) en Conexiones Oficiales."
+                else "Pendiente: conecta TikTok API (video.list) en Ajustes."
             ),
+        },
+        {
+            "channel": "Blog Web",
+            "connected": web_ok,
+            "account_name": db_creds["website_blog"].account_name if db_creds.get("website_blog") else "",
+            "auto_sync_supported": False,
+            "note": "Visitas y clics se revisan en Google Search Console / GA4 y se registran aquí.",
+        },
+        {
+            "channel": "Email Newsletter",
+            "connected": email_ok,
+            "account_name": db_creds["email_brevo"].account_name if db_creds.get("email_brevo") else "",
+            "auto_sync_supported": False,
+            "note": "Aperturas y clics disponibles en Brevo o tu webmail Hostinger.",
+        },
+        {
+            "channel": "Google Business",
+            "connected": gmb_ok,
+            "account_name": db_creds["google_business"].account_name if db_creds.get("google_business") else "",
+            "auto_sync_supported": False,
+            "note": "Visualizaciones y clics locales disponibles en Google Business Profile / Make.",
+        },
+        {
+            "channel": "Firecrawl (Web)",
+            "connected": fc_ok,
+            "account_name": "",
+            "auto_sync_supported": False,
+            "note": "Investigación web y scraping SEO/GEO activos para el Paso 1.",
         },
     ]
 
@@ -741,3 +928,82 @@ async def diagnose_rmta_endpoint(
         )
 
     return diag
+
+
+@router.patch("/analytics/published-link")
+async def update_published_link(
+    payload: dict[str, Any],
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Attach or update the published URL on a confirmed publication (SocialPost + CampaignKit)."""
+    raw_project_id = str(payload.get("project_id") or "").strip()
+    channel = str(payload.get("channel") or "").strip()
+    raw_url = str(payload.get("canonical_url") or "").strip()
+    raw_post_id = str(payload.get("post_id") or "").strip()
+
+    if not raw_project_id or not channel:
+        raise HTTPException(status_code=400, detail="project_id y channel son obligatorios.")
+
+    try:
+        project_uuid = uuid.UUID(raw_project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="project_id inválido.") from exc
+
+    clean_url = ""
+    if raw_url:
+        try:
+            clean_url = validate_safe_http_url(raw_url, allow_private_in_dev=False)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Enlace no válido: {exc}") from exc
+
+    proj = (
+        await db.execute(select(ContentProject).where(ContentProject.id == project_uuid))
+    ).scalar_one_or_none()
+    if not proj:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
+
+    sp: SocialPost | None = None
+    if raw_post_id:
+        try:
+            sp_uuid = uuid.UUID(raw_post_id)
+            sp = (await db.execute(select(SocialPost).where(SocialPost.id == sp_uuid))).scalar_one_or_none()
+        except ValueError:
+            sp = None
+    if sp is None:
+        sp = (
+            await db.execute(
+                select(SocialPost)
+                .where(SocialPost.project_id == project_uuid, SocialPost.channel == channel)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+    if sp is not None:
+        sp.canonical_url = clean_url or None
+
+    kit = (
+        await db.execute(select(CampaignKit).where(CampaignKit.project_id == project_uuid))
+    ).scalar_one_or_none()
+    spec = CHANNEL_METRICS_TOOL_MAP.get(channel)
+    step_id = str(spec["step_id"]) if spec and spec.get("step_id") else None
+    if kit is not None and step_id:
+        pub_map = dict(kit.published_channels or {})
+        existing_entry = pub_map.get(step_id) if isinstance(pub_map.get(step_id), dict) else {}
+        pub_map[step_id] = {
+            "published": bool(existing_entry.get("published", True)),
+            "skipped": False,
+            "published_url": clean_url,
+            "published_at": existing_entry.get("published_at") or datetime.now(timezone.utc).isoformat(),
+            "notes": existing_entry.get("notes") or "",
+        }
+        kit.published_channels = pub_map
+        if step_id == "article" and clean_url:
+            kit.article_url = clean_url
+
+    await db.commit()
+    return {
+        "ok": True,
+        "project_id": raw_project_id,
+        "channel": channel,
+        "step_id": step_id,
+        "canonical_url": clean_url,
+    }

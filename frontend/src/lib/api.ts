@@ -951,6 +951,23 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 
+  updatePublishedLink: (payload: {
+    project_id: string;
+    channel: string;
+    post_id?: string | null;
+    canonical_url: string;
+  }) =>
+    requestJson<{
+      ok: boolean;
+      project_id: string;
+      channel: string;
+      step_id: string | null;
+      canonical_url: string;
+    }>("/analytics/published-link", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   studyCampaignIdea: (
     projectId: string,
     payload?: {

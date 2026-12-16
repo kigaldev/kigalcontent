@@ -572,3 +572,71 @@ def test_campaign_idea_study_and_skipped_channel_tracking() -> None:
             assert "Google Business" not in channels
         finally:
             client.delete(f"/api/v1/projects/{pid}")
+
+
+def test_analytics_connection_indicators_and_published_link_update() -> None:
+    with TestClient(app) as client:
+        pid, _ = _create_sample_project(client)
+        try:
+            upd = client.put(
+                f"/api/v1/projects/{pid}/campaign-kit",
+                json={
+                    "published_channels": {
+                        "linkedin": {
+                            "published": True,
+                            "published_url": "https://www.linkedin.com/posts/demo-ok",
+                        },
+                        "twitter": {
+                            "published": True,
+                            "published_url": "",
+                        },
+                    }
+                },
+            )
+            assert upd.status_code == 200, upd.text
+
+            ov1 = client.get("/api/v1/analytics/overview")
+            assert ov1.status_code == 200, ov1.text
+            posts1 = {
+                p["channel"]: p
+                for p in ov1.json().get("published_posts", [])
+                if p["project_id"] == pid
+            }
+            assert posts1["LinkedIn"]["missing_url"] is False
+            assert posts1["LinkedIn"]["results_tool_label"] == "LinkedIn Analytics"
+            assert posts1["LinkedIn"]["step_id"] == "linkedin"
+
+            assert posts1["X / Twitter"]["missing_url"] is True
+            assert posts1["X / Twitter"]["can_auto_fetch_metrics"] is False
+            assert posts1["X / Twitter"]["results_tool_label"] == "X Analytics"
+            assert posts1["X / Twitter"]["results_tool_url"] == "https://analytics.x.com/"
+
+            link_resp = client.patch(
+                "/api/v1/analytics/published-link",
+                json={
+                    "project_id": pid,
+                    "channel": "X / Twitter",
+                    "canonical_url": "https://x.com/kikegallego/status/123456789",
+                },
+            )
+            assert link_resp.status_code == 200, link_resp.text
+            assert link_resp.json()["canonical_url"] == "https://x.com/kikegallego/status/123456789"
+
+            ov2 = client.get("/api/v1/analytics/overview")
+            assert ov2.status_code == 200
+            posts2 = {
+                p["channel"]: p
+                for p in ov2.json().get("published_posts", [])
+                if p["project_id"] == pid
+            }
+            assert posts2["X / Twitter"]["missing_url"] is False
+            assert posts2["X / Twitter"]["canonical_url"] == "https://x.com/kikegallego/status/123456789"
+
+            kit_get = client.get(f"/api/v1/projects/{pid}/campaign-kit")
+            assert kit_get.status_code == 200
+            assert (
+                kit_get.json()["published_channels"]["twitter"]["published_url"]
+                == "https://x.com/kikegallego/status/123456789"
+            )
+        finally:
+            client.delete(f"/api/v1/projects/{pid}")

@@ -10,10 +10,15 @@ import {
   Circle,
   ExternalLink,
   Link2,
+  Plug,
   Save,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { apiClient } from "@/lib/api";
+import type { StepPlatformConnectionInfo } from "@/lib/platformConnectionStatus";
 import { toSafeHttpUrl } from "@/lib/urlSafety";
+import type { ConnectionsSubTab } from "@/store/useEngineStore";
 import type { CampaignStepId, PublishedChannelStatus } from "@/types/engine";
 
 interface ExistingMetricsSummary {
@@ -35,6 +40,8 @@ interface StepPublishTrackerProps {
   suggestedUrl?: string;
   saving?: boolean;
   existingMetrics?: ExistingMetricsSummary;
+  connectionInfo?: StepPlatformConnectionInfo;
+  onOpenConnections?: (subTab?: ConnectionsSubTab) => void;
   onUpdate: (next: PublishedChannelStatus) => void;
   onMetricsSaved?: () => Promise<void>;
 }
@@ -48,6 +55,8 @@ export function StepPublishTracker({
   suggestedUrl = "",
   saving = false,
   existingMetrics,
+  connectionInfo,
+  onOpenConnections,
   onUpdate,
   onMetricsSaved,
 }: StepPublishTrackerProps) {
@@ -156,6 +165,70 @@ export function StepPublishTracker({
             : "border-slate-700/80 bg-slate-900/75"
       }`}
     >
+      {/* Platform Connection Indicator Bar */}
+      {connectionInfo && (
+        <div
+          className={`rounded-xl border px-3 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2 text-xs ${
+            connectionInfo.connected
+              ? "border-emerald-500/35 bg-emerald-950/20"
+              : "border-amber-500/35 bg-amber-950/15"
+          }`}
+        >
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              {connectionInfo.connected ? (
+                <Wifi className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <WifiOff className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              )}
+              <span
+                className={`font-bold ${
+                  connectionInfo.connected ? "text-emerald-300" : "text-amber-200"
+                }`}
+              >
+                {connectionInfo.statusLabel}
+              </span>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
+                {connectionInfo.canAutoReadMetrics
+                  ? "Lectura API + Registro manual"
+                  : "Enlace manual + Acceso directo a herramienta"}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-300/90 leading-snug">
+              {connectionInfo.detailNote}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {toSafeHttpUrl(connectionInfo.resultsToolUrl) && (
+              <a
+                href={toSafeHttpUrl(connectionInfo.resultsToolUrl)!}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-[#050811] hover:border-cyan-400 text-[11px] font-bold text-cyan-200 transition"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span>Abrir {connectionInfo.resultsToolLabel}</span>
+              </a>
+            )}
+            {!connectionInfo.connected &&
+              connectionInfo.canConfigureInApp &&
+              onOpenConnections && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenConnections(connectionInfo.targetConnectionsSubTab || "social-apis")
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-[11px] font-bold text-amber-200 transition"
+                >
+                  <Plug className="w-3 h-3" />
+                  <span>Conectar plataforma</span>
+                </button>
+              )}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <button
