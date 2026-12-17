@@ -37,7 +37,7 @@ import type {
   ContentProject,
   PublishedChannelStatus,
 } from "@/types/engine";
-import { IdeaStudyPanel } from "./IdeaStudyPanel";
+import { IdeaStudyPanel, type ManualIdeaCreateInput } from "./IdeaStudyPanel";
 import { ChannelPromptArchitect } from "./ChannelPromptArchitect";
 import { StepPublishTracker } from "./StepPublishTracker";
 
@@ -101,6 +101,7 @@ export function CampaignWizardView({
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const [titleDraft, setTitleDraft] = useState("");
   const [contextNotesDraft, setContextNotesDraft] = useState("");
   const [targetTool, setTargetTool] = useState<TargetAiTool>("claude_code");
   const [stepOptionsMap, setStepOptionsMap] = useState<
@@ -112,8 +113,9 @@ export function CampaignWizardView({
   const [socialCreds, setSocialCreds] = useState<SocialCredsMap>({});
 
   useEffect(() => {
+    setTitleDraft(activeProject?.working_title || "");
     setContextNotesDraft(activeProject?.context_notes || "");
-  }, [activeProject?.id, activeProject?.context_notes]);
+  }, [activeProject?.id, activeProject?.working_title, activeProject?.context_notes]);
 
   const loadKit = useCallback(async () => {
     if (!projectId) {
@@ -212,6 +214,7 @@ export function CampaignWizardView({
         kit?.article_payload?.target_site ??
         recommendTargetSiteClient(activeProject?.working_title || "", contextNotesDraft);
       const res = await apiClient.studyCampaignIdea(pid, {
+        working_title: overrideProjectId ? undefined : titleDraft.trim() || undefined,
         context_notes: overrideProjectId ? undefined : contextNotesDraft,
         target_site: overrideProjectId ? undefined : siteToSend,
         run_web_research: Boolean(opts?.runWebResearch),
@@ -234,15 +237,14 @@ export function CampaignWizardView({
   };
 
   const handleCreateManualIdea = async (
-    title: string,
-    notes: string,
-    autoStudy: boolean
+    input: ManualIdeaCreateInput
   ): Promise<boolean> => {
     setCreatingManualIdea(true);
     try {
       const created = await apiClient.createProject({
-        working_title: title,
-        context_notes: notes,
+        working_title: input.title,
+        context_notes: input.notes,
+        source_origin: "manual",
         target_duration: "STANDARD_SHORT",
         conversion_goal: "EMAIL_LEAD_CAPTURE",
         tam_classification: "CORE_80",
@@ -251,17 +253,62 @@ export function CampaignWizardView({
         ease: 8.0,
         target_platforms: ["LinkedIn", "Instagram", "YouTube", "TikTok", "X"],
       });
+
+      const slug = slugifyBlogClient(input.title);
+      const primaryMeta =
+        input.targetSite === "kikegallego"
+          ? SITE_SERVICES_CATALOG.kikegallego
+          : SITE_SERVICES_CATALOG.kigaldev;
+      const defaultPrimaryUrl = `${primaryMeta.publicBase}/${slug}`;
+      const chosenPrimaryUrl = input.articleUrl || defaultPrimaryUrl;
+      const chosenSecondaryUrl =
+        input.targetSite === "both"
+          ? input.secondaryArticleUrl || `${SITE_SERVICES_CATALOG.kikegallego.publicBase}/${slug}`
+          : undefined;
+      const hasRealPublishedUrl = Boolean(input.articleUrl || input.secondaryArticleUrl);
+
+      await apiClient.updateCampaignKit(created.id, {
+        article_slug: slug,
+        article_url: chosenPrimaryUrl,
+        article_status: hasRealPublishedUrl ? "PUBLISHED" : "DRAFT",
+        article_payload: {
+          target_site: input.targetSite,
+          servicio_relacionado: primaryMeta.services[0].path,
+          cta_label: primaryMeta.services[0].ctaLabel,
+          cta_url: `https://${primaryMeta.domain}${primaryMeta.services[0].path}`,
+          secondary_article_url: chosenSecondaryUrl,
+        },
+        ...(hasRealPublishedUrl
+          ? {
+              published_channels: {
+                article: {
+                  published: true,
+                  skipped: false,
+                  published_url: chosenPrimaryUrl,
+                },
+              },
+            }
+          : {}),
+      });
+
       await onRefresh();
       setSelectedProjectId(created.id);
-      setContextNotesDraft(notes);
+      setTitleDraft(input.title);
+      setContextNotesDraft(input.notes);
       setActiveStepIdx(0);
-      showToast("success", `Idea «${created.asset_code}» creada.`);
-      if (autoStudy) {
-        await handleStudyIdea({ runWebResearch: false }, created.id);
+      showToast(
+        "success",
+        `Idea manual «${created.asset_code}» guardada. Puedes rescatarla cuando quieras desde «Mis Ideas Manuales».`
+      );
+      if (input.autoStudy) {
+        await handleStudyIdea(
+          { runWebResearch: false, targetSite: input.targetSite },
+          created.id
+        );
       }
       return true;
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "No se pudo crear la idea");
+      showToast("error", err instanceof Error ? err.message : "No se pudo guardar la idea");
       return false;
     } finally {
       setCreatingManualIdea(false);
@@ -326,6 +373,12 @@ export function CampaignWizardView({
     if (!projectId || !target) return;
     setSaving(true);
     try {
+      if (activeProject) {
+        await apiClient.updateProject(projectId, {
+          working_title: titleDraft.trim() || activeProject.working_title,
+          context_notes: contextNotesDraft,
+        });
+      }
       const saved = await apiClient.updateCampaignKit(projectId, {
         article_slug: target.article_slug,
         article_url: target.article_url,
@@ -334,7 +387,8 @@ export function CampaignWizardView({
         published_channels: target.published_channels,
       });
       setKit(saved);
-      showToast("success", "Estado de campaña guardado.");
+      await onRefresh();
+      showToast("success", "Idea y estado de campaña guardados.");
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "Error al guardar");
     } finally {
@@ -410,7 +464,7 @@ export function CampaignWizardView({
     if (!activeProject) return "";
     return buildMasterChannelPrompt({
       step: activeStep.id,
-      projectTitle: activeProject.working_title,
+      projectTitle: titleDraft || activeProject.working_title,
       assetCode: activeProject.asset_code,
       contextNotes: contextNotesDraft,
       kit,
@@ -420,6 +474,7 @@ export function CampaignWizardView({
     });
   }, [
     activeProject,
+    titleDraft,
     activeStep.id,
     contextNotesDraft,
     kit,
@@ -625,11 +680,15 @@ export function CampaignWizardView({
         kit={kit}
         creatingManualIdea={creatingManualIdea}
         studyingIdea={studyingIdea}
+        savingIdea={saving}
         openManualIdeaSignal={openManualIdeaSignal}
         selectedSite={selectedSite}
+        titleDraft={titleDraft}
         contextNotesDraft={contextNotesDraft}
         firecrawlConnected={Boolean(socialCreds.firecrawl?.configured)}
+        onChangeTitleDraft={setTitleDraft}
         onChangeContextNotesDraft={setContextNotesDraft}
+        onSaveActiveIdea={() => handleSaveKit()}
         onSelectProject={handleSelectProject}
         onCreateManualIdea={handleCreateManualIdea}
         onSelectTargetSite={handleSelectTargetSite}

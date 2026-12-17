@@ -2,12 +2,14 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  BookmarkCheck,
   BookOpen,
   ChevronDown,
   ChevronUp,
   Globe,
   Link2,
   PlusCircle,
+  Save,
   Search,
   Sparkles,
   Workflow,
@@ -37,19 +39,32 @@ function isN8nAutomationIdea(project: ContentProject): boolean {
   );
 }
 
+export interface ManualIdeaCreateInput {
+  title: string;
+  notes: string;
+  autoStudy: boolean;
+  targetSite: BlogTargetSite;
+  articleUrl?: string;
+  secondaryArticleUrl?: string;
+}
+
 interface IdeaStudyPanelProps {
   projects: ContentProject[];
   activeProject: ContentProject | null;
   kit: CampaignKit | null;
   creatingManualIdea: boolean;
   studyingIdea: boolean;
+  savingIdea?: boolean;
   openManualIdeaSignal?: number;
   selectedSite: BlogTargetSite;
+  titleDraft: string;
   contextNotesDraft: string;
   firecrawlConnected?: boolean;
+  onChangeTitleDraft: (title: string) => void;
   onChangeContextNotesDraft: (notes: string) => void;
+  onSaveActiveIdea: () => Promise<void>;
   onSelectProject: (project: ContentProject) => void;
-  onCreateManualIdea: (title: string, notes: string, autoStudy: boolean) => Promise<boolean>;
+  onCreateManualIdea: (input: ManualIdeaCreateInput) => Promise<boolean>;
   onSelectTargetSite: (site: BlogTargetSite) => void;
   onChangeArticleUrl: (url: string) => void;
   onChangeSecondaryArticleUrl?: (url: string) => void;
@@ -66,11 +81,15 @@ export function IdeaStudyPanel({
   kit,
   creatingManualIdea,
   studyingIdea,
+  savingIdea = false,
   openManualIdeaSignal = 0,
   selectedSite,
+  titleDraft,
   contextNotesDraft,
   firecrawlConnected = false,
+  onChangeTitleDraft,
   onChangeContextNotesDraft,
+  onSaveActiveIdea,
   onSelectProject,
   onCreateManualIdea,
   onSelectTargetSite,
@@ -78,14 +97,17 @@ export function IdeaStudyPanel({
   onChangeSecondaryArticleUrl,
   onStudyIdea,
 }: IdeaStudyPanelProps) {
-  const [showN8nIdeas, setShowN8nIdeas] = useState(false);
+  const [showIdeaPicker, setShowIdeaPicker] = useState(false);
   const [showManualForm, setShowManualForm] = useState(false);
   const [showNotesEditor, setShowNotesEditor] = useState(false);
   const [showDossier, setShowDossier] = useState(true);
-  const [ideaFilterMode, setIdeaFilterMode] = useState<"n8n" | "all">("n8n");
+  const [ideaFilterMode, setIdeaFilterMode] = useState<"manual" | "n8n" | "all">("manual");
   const [ideaSearch, setIdeaSearch] = useState("");
   const [manualTitle, setManualTitle] = useState("");
   const [manualNotes, setManualNotes] = useState("");
+  const [manualSite, setManualSite] = useState<BlogTargetSite>("both");
+  const [manualPrimaryUrl, setManualPrimaryUrl] = useState("");
+  const [manualSecondaryUrl, setManualSecondaryUrl] = useState("");
   const [researchInput, setResearchInput] = useState("");
   const [researchingWeb, setResearchingWeb] = useState(false);
   const [researchMsg, setResearchMsg] = useState<string | null>(null);
@@ -94,14 +116,20 @@ export function IdeaStudyPanel({
   useEffect(() => {
     if (openManualIdeaSignal > 0) {
       setShowManualForm(true);
-      setShowN8nIdeas(false);
+      setShowIdeaPicker(false);
     }
   }, [openManualIdeaSignal]);
 
   const n8nIdeas = useMemo(() => projects.filter(isN8nAutomationIdea), [projects]);
+  const manualIdeas = useMemo(() => projects.filter((p) => !isN8nAutomationIdea(p)), [projects]);
 
   const visibleIdeas = useMemo(() => {
-    const base = ideaFilterMode === "n8n" && n8nIdeas.length > 0 ? n8nIdeas : projects;
+    const base =
+      ideaFilterMode === "manual"
+        ? manualIdeas
+        : ideaFilterMode === "n8n"
+          ? n8nIdeas
+          : projects;
     const q = ideaSearch.trim().toLowerCase();
     if (!q) return base;
     return base.filter(
@@ -110,15 +138,15 @@ export function IdeaStudyPanel({
         p.asset_code.toLowerCase().includes(q) ||
         (p.context_notes || "").toLowerCase().includes(q)
     );
-  }, [ideaFilterMode, ideaSearch, n8nIdeas, projects]);
+  }, [ideaFilterMode, ideaSearch, manualIdeas, n8nIdeas, projects]);
 
   const recommendedSite = useMemo(
     () =>
       recommendTargetSiteClient(
-        activeProject?.working_title || "",
+        titleDraft || activeProject?.working_title || "",
         contextNotesDraft || activeProject?.context_notes || ""
       ),
-    [activeProject?.working_title, activeProject?.context_notes, contextNotesDraft]
+    [titleDraft, activeProject?.working_title, activeProject?.context_notes, contextNotesDraft]
   );
 
   const study: IdeaStudyPayload | undefined = kit?.article_payload?.idea_study;
@@ -126,10 +154,20 @@ export function IdeaStudyPanel({
   const handleSubmitManual = async (autoStudy: boolean) => {
     const cleanTitle = manualTitle.trim();
     if (!cleanTitle) return;
-    const ok = await onCreateManualIdea(cleanTitle, manualNotes.trim(), autoStudy);
+    const ok = await onCreateManualIdea({
+      title: cleanTitle,
+      notes: manualNotes.trim(),
+      autoStudy,
+      targetSite: manualSite,
+      articleUrl: manualPrimaryUrl.trim() || undefined,
+      secondaryArticleUrl:
+        manualSite === "both" ? manualSecondaryUrl.trim() || undefined : undefined,
+    });
     if (ok) {
       setManualTitle("");
       setManualNotes("");
+      setManualPrimaryUrl("");
+      setManualSecondaryUrl("");
       setShowManualForm(false);
     }
   };
@@ -191,25 +229,60 @@ export function IdeaStudyPanel({
           <button
             type="button"
             onClick={() => {
-              setShowN8nIdeas((prev) => !prev);
-              setShowManualForm(false);
+              if (showIdeaPicker && ideaFilterMode === "manual") {
+                setShowIdeaPicker(false);
+              } else {
+                setIdeaFilterMode("manual");
+                setShowIdeaPicker(true);
+                setShowManualForm(false);
+              }
             }}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition ${
-              showN8nIdeas
+              showIdeaPicker && ideaFilterMode === "manual"
+                ? "bg-emerald-500/20 border-emerald-400 text-white"
+                : "bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-400/40 text-emerald-200"
+            }`}
+          >
+            <BookmarkCheck className="w-3.5 h-3.5" />
+            <span>Mis Ideas Manuales ({manualIdeas.length})</span>
+            {showIdeaPicker && ideaFilterMode === "manual" ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (showIdeaPicker && ideaFilterMode === "n8n") {
+                setShowIdeaPicker(false);
+              } else {
+                setIdeaFilterMode("n8n");
+                setShowIdeaPicker(true);
+                setShowManualForm(false);
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition ${
+              showIdeaPicker && ideaFilterMode === "n8n"
                 ? "bg-cyan-500/20 border-cyan-400 text-white"
                 : "bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-400/40 text-cyan-200"
             }`}
           >
             <Workflow className="w-3.5 h-3.5" />
             <span>Ideas de n8n ({n8nIdeas.length})</span>
-            {showN8nIdeas ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {showIdeaPicker && ideaFilterMode === "n8n" ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => {
               setShowManualForm((prev) => !prev);
-              setShowN8nIdeas(false);
+              setShowIdeaPicker(false);
             }}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition ${
               showManualForm
@@ -223,11 +296,22 @@ export function IdeaStudyPanel({
         </div>
       </div>
 
-      {/* Collapsible n8n / Projects Picker */}
-      {showN8nIdeas && (
+      {/* Collapsible Saved Ideas Picker (Manual + n8n + All) */}
+      {showIdeaPicker && (
         <div className="rounded-xl border border-slate-700 bg-[#050811] p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIdeaFilterMode("manual")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  ideaFilterMode === "manual"
+                    ? "bg-emerald-400 text-slate-950"
+                    : "bg-slate-800 text-slate-300 hover:text-white"
+                }`}
+              >
+                Guardadas Manuales ({manualIdeas.length})
+              </button>
               <button
                 type="button"
                 onClick={() => setIdeaFilterMode("n8n")}
@@ -258,7 +342,7 @@ export function IdeaStudyPanel({
                 type="text"
                 value={ideaSearch}
                 onChange={(e) => setIdeaSearch(e.target.value)}
-                placeholder="Buscar idea o código..."
+                placeholder="Buscar idea guardada o código..."
                 className="w-full rounded-lg bg-slate-900 border border-slate-700 pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
               />
             </div>
@@ -266,9 +350,11 @@ export function IdeaStudyPanel({
 
           {visibleIdeas.length === 0 ? (
             <p className="text-xs text-slate-400 py-2">
-              {ideaFilterMode === "n8n"
-                ? "Todavía no hay ideas recibidas desde el webhook de n8n. Usa «Todas» o «Nueva Idea Manual»."
-                : "No hay ideas que coincidan con tu búsqueda."}
+              {ideaFilterMode === "manual"
+                ? "Aún no tienes ideas manuales guardadas. Pulsa «Nueva Idea Manual» y haz clic en «Guardar Idea»."
+                : ideaFilterMode === "n8n"
+                  ? "Todavía no hay ideas recibidas desde el webhook de n8n. Usa «Manuales» o «Nueva Idea Manual»."
+                  : "No hay ideas que coincidan con tu búsqueda."}
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
@@ -281,7 +367,7 @@ export function IdeaStudyPanel({
                     type="button"
                     onClick={() => {
                       onSelectProject(p);
-                      setShowN8nIdeas(false);
+                      setShowIdeaPicker(false);
                     }}
                     className={`text-left rounded-xl border p-3 transition flex flex-col justify-between gap-2 ${
                       isSelected
@@ -292,10 +378,16 @@ export function IdeaStudyPanel({
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-mono font-bold text-amber-300">
-                          {p.asset_code} · {isN8n ? "n8n" : "Manual"}
+                          {p.asset_code} · {isN8n ? "⚡ n8n" : "✍️ Manual"}
+                          {isSelected ? " · ✓ Activa" : ""}
                         </span>
-                        <span className="text-[10px] font-bold text-cyan-300">
-                          ICE {(p.ice_score ?? 0).toFixed(1)}
+                        <span className="text-[10px] text-slate-400">
+                          {p.updated_at
+                            ? new Date(p.updated_at).toLocaleDateString("es-ES", {
+                                day: "2-digit",
+                                month: "short",
+                              })
+                            : `ICE ${(p.ice_score ?? 0).toFixed(1)}`}
                         </span>
                       </div>
                       <p className="text-xs font-bold text-white line-clamp-2">{p.working_title}</p>
@@ -308,12 +400,12 @@ export function IdeaStudyPanel({
         </div>
       )}
 
-      {/* Collapsible Manual Idea Creation Form */}
+      {/* Collapsible Manual Idea Creation & Save Form */}
       {showManualForm && (
         <div className="rounded-xl border border-amber-400/40 bg-[#050811] p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold text-amber-300 uppercase tracking-wider">
-              Crear nueva idea manual
+              Guardar nueva idea manual
             </h4>
             <button
               type="button"
@@ -327,33 +419,87 @@ export function IdeaStudyPanel({
             type="text"
             value={manualTitle}
             onChange={(e) => setManualTitle(e.target.value)}
-            placeholder="Título o tema central (ej: Por qué el 70% de pymes falla al automatizar su facturación)"
+            placeholder="Título o idea principal (ej: Lo que le vale a tu vecino puede que no te valga a ti)"
             className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
           />
           <textarea
             rows={2}
             value={manualNotes}
             onChange={(e) => setManualNotes(e.target.value)}
-            placeholder="Notas, enlace de referencia, cifras o enfoque que quieres dar (opcional)..."
+            placeholder="Notas, resumen de los artículos ya publicados o enfoque para las demás redes (opcional)..."
             className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
           />
+
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-bold text-slate-400 uppercase block">
+              ¿En qué web se publica o ya está publicada?
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { key: "kikegallego" as BlogTargetSite, label: "kikegallego.com" },
+                  { key: "kigaldev" as BlogTargetSite, label: "kigaldev.com" },
+                  { key: "both" as BlogTargetSite, label: "Ambas webs" },
+                ] as const
+              ).map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => setManualSite(s.key)}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition ${
+                    manualSite === s.key
+                      ? "border-cyan-300 bg-cyan-400 text-slate-950"
+                      : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                  }`}
+                >
+                  {manualSite === s.key ? "✓ " : ""}
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <input
+              type="url"
+              value={manualPrimaryUrl}
+              onChange={(e) => setManualPrimaryUrl(e.target.value)}
+              placeholder={
+                manualSite === "kikegallego"
+                  ? "URL si ya está publicado en kikegallego.com (opcional)"
+                  : "URL si ya está publicado en kigaldev.com (opcional)"
+              }
+              className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-mono text-emerald-300 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+            />
+            {manualSite === "both" && (
+              <input
+                type="url"
+                value={manualSecondaryUrl}
+                onChange={(e) => setManualSecondaryUrl(e.target.value)}
+                placeholder="URL si ya está publicado en kikegallego.com (opcional)"
+                className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-mono text-amber-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
+            )}
+          </div>
+
           <div className="flex flex-wrap justify-end gap-2">
             <button
               type="button"
               disabled={!manualTitle.trim() || creatingManualIdea}
               onClick={() => void handleSubmitManual(false)}
-              className="px-3.5 py-2 rounded-xl border border-slate-600 bg-slate-800 hover:border-cyan-400 text-xs font-bold text-white disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold disabled:opacity-50"
             >
-              Crear idea
+              <Save className="w-3.5 h-3.5" />
+              {creatingManualIdea ? "Guardando..." : "Guardar Idea"}
             </button>
             <button
               type="button"
               disabled={!manualTitle.trim() || creatingManualIdea}
               onClick={() => void handleSubmitManual(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              {creatingManualIdea ? "Creando..." : "Crear y Estudiar con IA"}
+              {creatingManualIdea ? "Guardando..." : "Guardar y Estudiar con IA"}
             </button>
           </div>
         </div>
@@ -558,17 +704,41 @@ export function IdeaStudyPanel({
             {researchError && <p className="text-xs text-amber-300">{researchError}</p>}
 
             {showNotesEditor && (
-              <div className="pt-1 space-y-1">
-                <label className="text-[11px] font-semibold text-slate-400">
-                  Notas, contexto de la idea y datos extraídos (se inyectan en los 8 prompts):
-                </label>
-                <textarea
-                  rows={4}
-                  value={contextNotesDraft}
-                  onChange={(e) => onChangeContextNotesDraft(e.target.value)}
-                  placeholder="Añade datos propios, casos de clientes o información extraída de la web..."
-                  className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
-                />
+              <div className="pt-2 space-y-2 border-t border-slate-800">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                    Título de la idea:
+                  </label>
+                  <input
+                    type="text"
+                    value={titleDraft}
+                    onChange={(e) => onChangeTitleDraft(e.target.value)}
+                    className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                    Notas, contexto de la idea y datos extraídos (se inyectan en los 8 prompts):
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={contextNotesDraft}
+                    onChange={(e) => onChangeContextNotesDraft(e.target.value)}
+                    placeholder="Añade datos propios, casos de clientes o información extraída de la web..."
+                    className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={savingIdea}
+                    onClick={() => void onSaveActiveIdea()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {savingIdea ? "Guardando..." : "Guardar cambios de la idea"}
+                  </button>
+                </div>
               </div>
             )}
           </div>

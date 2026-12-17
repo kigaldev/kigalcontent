@@ -373,6 +373,44 @@ async def transition_project_state(
     return serialize_project_summary(project)
 
 
+@router.patch("/projects/{project_id}", response_model=ProjectSummaryResponse)
+async def update_project_details(
+    project_id: uuid.UUID,
+    payload: dict[str, Any],
+    db: AsyncSession = Depends(get_db),
+) -> ProjectSummaryResponse:
+    """Update working_title and/or context_notes on a project (used for saving manual ideas)."""
+    project = (
+        await db.execute(select(ContentProject).where(ContentProject.id == project_id))
+    ).scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    raw_title = payload.get("working_title")
+    if raw_title is not None:
+        clean_title = str(raw_title).strip()
+        if clean_title:
+            project.working_title = clean_title[:255]
+
+    if "context_notes" in payload:
+        raw_notes = payload.get("context_notes")
+        project.context_notes = str(raw_notes or "").strip()[:12000]
+
+    project.updated_at = datetime.now(timezone.utc)
+
+    if project.idea_id:
+        idea = (
+            await db.execute(select(Idea).where(Idea.id == project.idea_id))
+        ).scalar_one_or_none()
+        if idea is not None:
+            idea.concept_title = project.working_title
+            idea.context_notes = project.context_notes
+
+    await db.commit()
+    await db.refresh(project)
+    return serialize_project_summary(project)
+
+
 @router.patch("/projects/{project_id}/platforms", response_model=ProjectSummaryResponse)
 async def update_project_platforms(
     project_id: uuid.UUID,

@@ -237,6 +237,15 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 
+  updateProject: (
+    projectId: string,
+    payload: { working_title?: string; context_notes?: string }
+  ) =>
+    requestJson<ContentProject>(`/projects/${projectId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
   deleteProject: (projectId: string) =>
     requestJson<{ deleted: boolean; project_id: string; asset_code: string }>(
       `/projects/${projectId}`,

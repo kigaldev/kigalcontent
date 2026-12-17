@@ -676,3 +676,51 @@ def test_study_idea_adapts_to_kikegallego_kigaldev_and_both() -> None:
             assert "kikegallego.com" in (d_both["kit"]["article_payload"].get("secondary_article_url") or "")
         finally:
             client.delete(f"/api/v1/projects/{pid}")
+
+
+def test_manual_idea_save_update_and_retrieve() -> None:
+    with TestClient(app) as client:
+        pid = None
+        try:
+            create_resp = client.post(
+                "/api/v1/projects",
+                json={
+                    "working_title": "Lo que le vale a tu vecino puede que no te valga a ti",
+                    "context_notes": "Artículos ya publicados en ambas webs.",
+                    "source_origin": "manual",
+                    "target_duration": "STANDARD_SHORT",
+                    "conversion_goal": "EMAIL_LEAD_CAPTURE",
+                    "tam_classification": "CORE_80",
+                    "impact": 8.5,
+                    "confidence": 8.0,
+                    "ease": 8.0,
+                    "target_platforms": ["LinkedIn", "Instagram", "YouTube", "TikTok", "X"],
+                },
+            )
+            assert create_resp.status_code == 201, create_resp.text
+            created = create_resp.json()
+            pid = created["id"]
+            assert created["source_origin"] == "manual"
+            assert created["working_title"] == "Lo que le vale a tu vecino puede que no te valga a ti"
+
+            patch_resp = client.patch(
+                f"/api/v1/projects/{pid}",
+                json={
+                    "working_title": "Lo que le vale a tu vecino puede que no te valga a ti (Pyme)",
+                    "context_notes": "Actualizado con enlaces en kikegallego.com y kigaldev.com.",
+                },
+            )
+            assert patch_resp.status_code == 200, patch_resp.text
+            patched = patch_resp.json()
+            assert patched["working_title"] == "Lo que le vale a tu vecino puede que no te valga a ti (Pyme)"
+            assert "kikegallego.com" in (patched.get("context_notes") or "")
+
+            list_resp = client.get("/api/v1/projects")
+            assert list_resp.status_code == 200
+            matched = [p for p in list_resp.json() if p["id"] == pid]
+            assert len(matched) == 1
+            assert matched[0]["source_origin"] == "manual"
+            assert matched[0]["working_title"] == "Lo que le vale a tu vecino puede que no te valga a ti (Pyme)"
+        finally:
+            if pid:
+                client.delete(f"/api/v1/projects/{pid}")

@@ -84,7 +84,20 @@ export const useEngineStore = create<EngineState>((set) => ({
           ? state.selectedProjectId
           : projects[0]?.id ?? null,
     })),
-  setSelectedProjectId: (selectedProjectId) => set({ selectedProjectId }),
+  setSelectedProjectId: (selectedProjectId) => {
+    if (typeof window !== "undefined") {
+      try {
+        if (selectedProjectId) {
+          window.localStorage.setItem("kigalcontent_selected_project_id", selectedProjectId);
+        } else {
+          window.localStorage.removeItem("kigalcontent_selected_project_id");
+        }
+      } catch {
+        // ignore storage quota / privacy mode errors
+      }
+    }
+    set({ selectedProjectId });
+  },
   setSelectedDetail: (selectedDetail) => set({ selectedDetail }),
   setCreatorProfile: (creatorProfile) => set({ creatorProfile }),
   setAuditLogs: (auditLogs) => set({ auditLogs }),

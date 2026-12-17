@@ -238,8 +238,14 @@ export default function KigalContentStudioPage() {
           apiClient.getAnalyticsOverview().then(setAnalytics).catch(() => {});
         }
 
+        const storedProjectId =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem("kigalcontent_selected_project_id")
+            : null;
         const candidateId =
-          explicitProjectId ?? useEngineStore.getState().selectedProjectId;
+          explicitProjectId ??
+          useEngineStore.getState().selectedProjectId ??
+          storedProjectId;
         const targetId = fetchedProjects.some((p) => p.id === candidateId)
           ? candidateId
           : fetchedProjects[0]?.id;
