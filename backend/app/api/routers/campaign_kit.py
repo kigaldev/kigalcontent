@@ -201,6 +201,8 @@ async def update_campaign_kit(
             is_pub = bool(raw_entry.get("published", False))
             is_skipped = False if is_pub else bool(raw_entry.get("skipped", False))
             pub_url = str(raw_entry.get("published_url") or "").strip()
+            sec_pub_url = str(raw_entry.get("secondary_published_url") or "").strip()
+            pub_both = bool(raw_entry.get("published_both_sites", False))
             pub_at = raw_entry.get("published_at")
             if is_pub and not pub_at:
                 pub_at = now_iso
@@ -209,7 +211,9 @@ async def update_campaign_kit(
             normalized_pub[step_key] = {
                 "published": is_pub,
                 "skipped": is_skipped,
+                "published_both_sites": pub_both,
                 "published_url": pub_url,
+                "secondary_published_url": sec_pub_url,
                 "published_at": str(pub_at) if pub_at else None,
                 "notes": str(raw_entry.get("notes") or "").strip(),
             }
@@ -219,6 +223,13 @@ async def update_campaign_kit(
             kit.article_status = "PUBLISHED" if art_entry.get("published") else "DRAFT"
             if art_entry.get("published_url"):
                 kit.article_url = str(art_entry["published_url"]).strip()
+            if art_entry.get("secondary_published_url") or art_entry.get("published_both_sites"):
+                art_payload = dict(kit.article_payload or {})
+                if art_entry.get("secondary_published_url"):
+                    art_payload["secondary_article_url"] = str(art_entry["secondary_published_url"]).strip()
+                if art_entry.get("published_both_sites"):
+                    art_payload["target_site"] = "both"
+                kit.article_payload = art_payload
         if any(isinstance(v, dict) and v.get("published") for v in normalized_pub.values()):
             if project.current_state in ("INIT", "CAPTURED", "RESEARCHED_TRIAGED", "SCRIPTED_PACKAGED", "HITL_PENDING_PUBLISH"):
                 project.current_state = "PUBLISHED_LIVE"

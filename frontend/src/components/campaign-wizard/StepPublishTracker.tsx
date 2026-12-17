@@ -38,6 +38,8 @@ interface StepPublishTrackerProps {
   analyticsChannelLabel: string;
   status?: PublishedChannelStatus;
   suggestedUrl?: string;
+  suggestedSecondaryUrl?: string;
+  isDualWebSelected?: boolean;
   saving?: boolean;
   existingMetrics?: ExistingMetricsSummary;
   connectionInfo?: StepPlatformConnectionInfo;
@@ -48,11 +50,14 @@ interface StepPublishTrackerProps {
 
 export function StepPublishTracker({
   projectId,
+  stepId,
   stepNum,
   stepTitle,
   analyticsChannelLabel,
   status,
   suggestedUrl = "",
+  suggestedSecondaryUrl = "",
+  isDualWebSelected = false,
   saving = false,
   existingMetrics,
   connectionInfo,
@@ -62,8 +67,14 @@ export function StepPublishTracker({
 }: StepPublishTrackerProps) {
   const isPublished = Boolean(status?.published);
   const isSkipped = Boolean(!isPublished && status?.skipped);
+  const isBothSites = Boolean(
+    stepId === "article" &&
+      (status?.published_both_sites || isDualWebSelected || status?.secondary_published_url)
+  );
   const currentUrl = status?.published_url ?? "";
+  const secondaryUrl = status?.secondary_published_url ?? suggestedSecondaryUrl ?? "";
   const safeOpenUrl = toSafeHttpUrl(currentUrl || suggestedUrl);
+  const safeOpenSecondaryUrl = toSafeHttpUrl(secondaryUrl);
 
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [windowType, setWindowType] = useState<"24h" | "7d" | "30d">("7d");
@@ -100,10 +111,28 @@ export function StepPublishTracker({
     onUpdate({
       published: nextPublished,
       skipped: false,
+      published_both_sites: Boolean(status?.published_both_sites),
       published_url: currentUrl || (nextPublished ? suggestedUrl : ""),
+      secondary_published_url: secondaryUrl,
       published_at: nextPublished
         ? status?.published_at || new Date().toISOString()
         : null,
+      notes: status?.notes || "",
+    });
+  };
+
+  const handleToggleBothSites = () => {
+    const nextBoth = !Boolean(status?.published_both_sites);
+    onUpdate({
+      published: nextBoth ? true : isPublished,
+      skipped: false,
+      published_both_sites: nextBoth,
+      published_url: currentUrl || suggestedUrl,
+      secondary_published_url: secondaryUrl,
+      published_at:
+        nextBoth || isPublished
+          ? status?.published_at || new Date().toISOString()
+          : null,
       notes: status?.notes || "",
     });
   };
@@ -113,7 +142,9 @@ export function StepPublishTracker({
     onUpdate({
       published: false,
       skipped: nextSkipped,
+      published_both_sites: false,
       published_url: currentUrl,
+      secondary_published_url: secondaryUrl,
       published_at: null,
       notes: status?.notes || "",
     });
@@ -253,6 +284,27 @@ export function StepPublishTracker({
             </span>
           </button>
 
+          {stepId === "article" && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleToggleBothSites}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                status?.published_both_sites || isDualWebSelected
+                  ? "border-cyan-300 bg-cyan-400 text-slate-950"
+                  : "border-slate-600 bg-[#050811] text-cyan-200 hover:border-cyan-400"
+              }`}
+              title="Marca si has publicado el artículo en kikegallego.com y kigaldev.com para guardar ambas URLs"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>
+                {status?.published_both_sites || isDualWebSelected
+                  ? "✓ Publicado en las dos webs"
+                  : "Publicado en las dos webs"}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={saving}
@@ -279,40 +331,83 @@ export function StepPublishTracker({
           )}
         </div>
 
-        <div className="flex flex-1 max-w-xl items-center gap-2">
-          <div className="relative flex-1">
-            <Link2 className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="url"
-              value={currentUrl}
-              onChange={(e) =>
-                onUpdate({
-                  published: isPublished,
-                  skipped: isSkipped,
-                  published_url: e.target.value,
-                  published_at: status?.published_at ?? null,
-                  notes: status?.notes || "",
-                })
-              }
-              placeholder={
-                suggestedUrl
-                  ? `URL publicada (ej: ${suggestedUrl})`
-                  : "Pega la URL donde lo publicaste (para medir resultados)"
-              }
-              className="w-full rounded-xl bg-[#050811] border border-slate-700 pl-8 pr-3 py-2 text-xs font-mono text-cyan-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
-            />
+        <div className="flex flex-col flex-1 max-w-2xl gap-2">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Link2 className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="url"
+                value={currentUrl}
+                onChange={(e) =>
+                  onUpdate({
+                    published: isPublished,
+                    skipped: isSkipped,
+                    published_both_sites: Boolean(status?.published_both_sites || isDualWebSelected),
+                    published_url: e.target.value,
+                    secondary_published_url: secondaryUrl,
+                    published_at: status?.published_at ?? null,
+                    notes: status?.notes || "",
+                  })
+                }
+                placeholder={
+                  isBothSites
+                    ? "URL publicada en kigaldev.com (https://kigaldev.com/recursos/...)"
+                    : suggestedUrl
+                      ? `URL publicada (ej: ${suggestedUrl})`
+                      : "Pega la URL donde lo publicaste (para medir resultados)"
+                }
+                className="w-full rounded-xl bg-[#050811] border border-slate-700 pl-8 pr-3 py-2 text-xs font-mono text-cyan-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
+              />
+            </div>
+            {safeOpenUrl && (
+              <a
+                href={safeOpenUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-700 bg-[#050811] hover:border-cyan-400 text-xs font-bold text-slate-200 shrink-0"
+                title="Abrir enlace publicado"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-cyan-300" />
+                Abrir
+              </a>
+            )}
           </div>
-          {safeOpenUrl && (
-            <a
-              href={safeOpenUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-700 bg-[#050811] hover:border-cyan-400 text-xs font-bold text-slate-200 shrink-0"
-              title="Abrir enlace publicado"
-            >
-              <ExternalLink className="w-3.5 h-3.5 text-cyan-300" />
-              Abrir
-            </a>
+
+          {isBothSites && (
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Link2 className="w-3.5 h-3.5 text-amber-400/70 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="url"
+                  value={secondaryUrl}
+                  onChange={(e) =>
+                    onUpdate({
+                      published: isPublished,
+                      skipped: isSkipped,
+                      published_both_sites: true,
+                      published_url: currentUrl,
+                      secondary_published_url: e.target.value,
+                      published_at: status?.published_at ?? null,
+                      notes: status?.notes || "",
+                    })
+                  }
+                  placeholder="URL publicada en kikegallego.com (https://kikegallego.com/guias/...)"
+                  className="w-full rounded-xl bg-[#050811] border border-amber-500/40 pl-8 pr-3 py-2 text-xs font-mono text-amber-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              {safeOpenSecondaryUrl && (
+                <a
+                  href={safeOpenSecondaryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-700 bg-[#050811] hover:border-amber-400 text-xs font-bold text-amber-200 shrink-0"
+                  title="Abrir enlace en kikegallego.com"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-amber-300" />
+                  Abrir
+                </a>
+              )}
+            </div>
           )}
         </div>
       </div>

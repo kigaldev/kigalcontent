@@ -415,11 +415,22 @@ export function CampaignWizardView({
           ? "PUBLISHED"
           : "DRAFT"
         : kit.article_status;
+    const nextArticlePayload =
+      stepId === "article"
+        ? {
+            ...kit.article_payload,
+            ...(nextStatus.published_both_sites ? { target_site: "both" as BlogTargetSite } : {}),
+            ...(nextStatus.secondary_published_url !== undefined
+              ? { secondary_article_url: nextStatus.secondary_published_url }
+              : {}),
+          }
+        : kit.article_payload;
 
     const updatedKit: CampaignKit = {
       ...kit,
       article_url: nextUrl,
       article_status: nextArtStatus,
+      article_payload: nextArticlePayload,
       published_channels: nextChannels,
     };
     setKit(updatedKit);
@@ -428,6 +439,7 @@ export function CampaignWizardView({
       const saved = await apiClient.updateCampaignKit(projectId, {
         article_url: nextUrl,
         article_status: nextArtStatus,
+        article_payload: nextArticlePayload,
         published_channels: nextChannels,
       });
       setKit(saved);
@@ -765,6 +777,12 @@ export function CampaignWizardView({
                 : undefined)
             }
             suggestedUrl={activeStep.id === "article" ? kit.article_url : ""}
+            suggestedSecondaryUrl={
+              activeStep.id === "article"
+                ? kit.article_payload?.secondary_article_url || ""
+                : ""
+            }
+            isDualWebSelected={activeStep.id === "article" && selectedSite === "both"}
             saving={saving}
             existingMetrics={existingMetricsForActiveStep}
             connectionInfo={getStepPlatformConnection(activeStep.id, socialCreds)}

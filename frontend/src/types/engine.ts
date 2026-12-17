@@ -887,7 +887,9 @@ export interface TwitterCampaignPayload {
 export interface PublishedChannelStatus {
   published: boolean;
   skipped?: boolean;
+  published_both_sites?: boolean;
   published_url?: string;
+  secondary_published_url?: string;
   published_at?: string | null;
   notes?: string;
 }
