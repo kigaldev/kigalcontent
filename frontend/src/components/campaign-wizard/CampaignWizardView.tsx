@@ -98,7 +98,7 @@ export function CampaignWizardView({
   const [creatingManualIdea, setCreatingManualIdea] = useState(false);
   const [studyingIdea, setStudyingIdea] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [activeStepIdx, setActiveStepIdx] = useState(0);
+  const [activeStepNum, setActiveStepNum] = useState<number>(0);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [titleDraft, setTitleDraft] = useState("");
@@ -116,6 +116,12 @@ export function CampaignWizardView({
     setTitleDraft(activeProject?.working_title || "");
     setContextNotesDraft(activeProject?.context_notes || "");
   }, [activeProject?.id, activeProject?.working_title, activeProject?.context_notes]);
+
+  useEffect(() => {
+    if (openManualIdeaSignal > 0) {
+      setActiveStepNum(0);
+    }
+  }, [openManualIdeaSignal]);
 
   const loadKit = useCallback(async () => {
     if (!projectId) {
@@ -197,8 +203,7 @@ export function CampaignWizardView({
 
   const handleSelectProject = (project: ContentProject) => {
     setSelectedProjectId(project.id);
-    setActiveStepIdx(0);
-    showToast("info", `Idea cargada: ${project.asset_code}`);
+    showToast("info", `Idea cargada: ${project.asset_code}. Ya puedes ir a los Pasos 1–8.`);
   };
 
   const handleStudyIdea = async (
@@ -295,7 +300,7 @@ export function CampaignWizardView({
       setSelectedProjectId(created.id);
       setTitleDraft(input.title);
       setContextNotesDraft(input.notes);
-      setActiveStepIdx(0);
+      setActiveStepNum(0);
       showToast(
         "success",
         `Idea manual «${created.asset_code}» guardada. Puedes rescatarla cuando quieras desde «Mis Ideas Manuales».`
@@ -452,6 +457,7 @@ export function CampaignWizardView({
     }
   };
 
+  const activeStepIdx = Math.max(0, Math.min(WIZARD_STEPS.length - 1, activeStepNum - 1));
   const activeStep = WIZARD_STEPS[activeStepIdx] ?? WIZARD_STEPS[0];
   const activeSpec = CHANNEL_PROMPT_SPECS[activeStep.id];
 
@@ -596,8 +602,17 @@ export function CampaignWizardView({
                   {activeProject.asset_code}
                 </span>
                 <span className="text-xs font-bold text-white truncate max-w-md">
-                  {activeProject.working_title}
+                  {titleDraft || activeProject.working_title}
                 </span>
+                {activeStepNum > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveStepNum(0)}
+                    className="px-2.5 py-1 rounded-lg border border-slate-700 bg-[#050811] hover:border-amber-400 text-[11px] font-bold text-amber-200 transition"
+                  >
+                    Cambiar idea (Paso 0)
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -632,10 +647,36 @@ export function CampaignWizardView({
           </div>
         </div>
 
-        {/* 8 Step Pill Stepper */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-          {WIZARD_STEPS.map((st, idx) => {
-            const selected = idx === activeStepIdx;
+        {/* Step 0 (Ideas) + 8 Step Pill Stepper */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveStepNum(0)}
+            title="Paso 0: elegir idea manual/n8n, investigar y estudiar"
+            className={`rounded-xl border px-3 py-2.5 text-left transition flex items-center gap-2 ${
+              activeStepNum === 0
+                ? "border-amber-400 bg-amber-500/20 text-white shadow-md"
+                : activeProject
+                  ? "border-emerald-500/35 bg-emerald-950/20 text-emerald-200 hover:border-amber-400"
+                  : "border-slate-700 bg-[#050811] text-slate-300 hover:border-amber-400"
+            }`}
+          >
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+                activeStepNum === 0
+                  ? "bg-amber-400 text-slate-950"
+                  : activeProject
+                    ? "bg-emerald-500 text-slate-950"
+                    : "bg-slate-800 text-slate-300"
+              }`}
+            >
+              {activeProject && activeStepNum !== 0 ? <Check className="w-3.5 h-3.5" /> : "0"}
+            </span>
+            <span className="text-xs font-bold truncate flex-1">Ideas</span>
+          </button>
+
+          {WIZARD_STEPS.map((st) => {
+            const selected = activeStepNum === st.num;
             const status = getStepTrackingState(st.id);
             const connInfo = getStepPlatformConnection(st.id, socialCreds);
             return (
@@ -643,7 +684,7 @@ export function CampaignWizardView({
                 key={st.id}
                 type="button"
                 title={connInfo.statusLabel}
-                onClick={() => setActiveStepIdx(idx)}
+                onClick={() => setActiveStepNum(st.num)}
                 className={`rounded-xl border px-3 py-2.5 text-left transition flex items-center gap-2 ${
                   selected
                     ? "border-cyan-400 bg-cyan-500/20 text-white shadow-md"
@@ -685,38 +726,55 @@ export function CampaignWizardView({
         </div>
       </div>
 
-      {/* Always visible Idea Picker & Strategic Study Panel */}
-      <IdeaStudyPanel
-        projects={projects}
-        activeProject={activeProject}
-        kit={kit}
-        creatingManualIdea={creatingManualIdea}
-        studyingIdea={studyingIdea}
-        savingIdea={saving}
-        openManualIdeaSignal={openManualIdeaSignal}
-        selectedSite={selectedSite}
-        titleDraft={titleDraft}
-        contextNotesDraft={contextNotesDraft}
-        firecrawlConnected={Boolean(socialCreds.firecrawl?.configured)}
-        onChangeTitleDraft={setTitleDraft}
-        onChangeContextNotesDraft={setContextNotesDraft}
-        onSaveActiveIdea={() => handleSaveKit()}
-        onSelectProject={handleSelectProject}
-        onCreateManualIdea={handleCreateManualIdea}
-        onSelectTargetSite={handleSelectTargetSite}
-        onChangeArticleUrl={(url) => kit && setKit({ ...kit, article_url: url })}
-        onChangeSecondaryArticleUrl={(url) =>
-          kit &&
-          setKit({
-            ...kit,
-            article_payload: { ...kit.article_payload, secondary_article_url: url },
-          })
-        }
-        onStudyIdea={(opts) => handleStudyIdea(opts)}
-      />
+      {/* Paso 0 (Ideas & Study) OR Active Step 1-8 Workspace */}
+      {activeStepNum === 0 || !activeProject ? (
+        <div className="space-y-4">
+          <IdeaStudyPanel
+            projects={projects}
+            activeProject={activeProject}
+            kit={kit}
+            creatingManualIdea={creatingManualIdea}
+            studyingIdea={studyingIdea}
+            savingIdea={saving}
+            openManualIdeaSignal={openManualIdeaSignal}
+            selectedSite={selectedSite}
+            titleDraft={titleDraft}
+            contextNotesDraft={contextNotesDraft}
+            firecrawlConnected={Boolean(socialCreds.firecrawl?.configured)}
+            onChangeTitleDraft={setTitleDraft}
+            onChangeContextNotesDraft={setContextNotesDraft}
+            onSaveActiveIdea={() => handleSaveKit()}
+            onSelectProject={handleSelectProject}
+            onCreateManualIdea={handleCreateManualIdea}
+            onSelectTargetSite={handleSelectTargetSite}
+            onChangeArticleUrl={(url) => kit && setKit({ ...kit, article_url: url })}
+            onChangeSecondaryArticleUrl={(url) =>
+              kit &&
+              setKit({
+                ...kit,
+                article_payload: { ...kit.article_payload, secondary_article_url: url },
+              })
+            }
+            onStudyIdea={(opts) => handleStudyIdea(opts)}
+          />
 
-      {/* Active Step Workspace */}
-      {!activeProject ? null : loading ? (
+          {activeProject && (
+            <div className="flex items-center justify-between rounded-2xl border border-slate-700/80 bg-slate-900/85 px-4 py-3">
+              <span className="text-xs text-slate-300">
+                Paso 0 · Idea activa: <strong className="text-white">{activeProject.asset_code}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveStepNum(1)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold transition"
+              >
+                Ir al Paso 1 (Blog Web)
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      ) : loading ? (
         <div className="rounded-2xl border border-slate-700/80 bg-slate-900/70 p-10 text-center text-sm text-slate-300">
           Cargando campaña de 8 pasos...
         </div>
@@ -798,22 +856,21 @@ export function CampaignWizardView({
           <div className="flex items-center justify-between rounded-2xl border border-slate-700/80 bg-slate-900/85 px-4 py-3">
             <button
               type="button"
-              disabled={activeStepIdx === 0}
-              onClick={() => setActiveStepIdx((i) => Math.max(0, i - 1))}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-700 bg-[#050811] text-xs font-bold text-slate-200 hover:border-cyan-400 disabled:opacity-40 transition"
+              onClick={() => setActiveStepNum((n) => Math.max(0, n - 1))}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-700 bg-[#050811] text-xs font-bold text-slate-200 hover:border-cyan-400 transition"
             >
               <ArrowLeft className="w-4 h-4" />
-              Paso Anterior
+              {activeStepNum === 1 ? "Paso 0 (Ideas)" : "Paso Anterior"}
             </button>
 
             <span className="text-xs font-semibold text-slate-400">
               Paso {activeStep.num} de 8 · {activeStep.shortTitle}
             </span>
 
-            {activeStepIdx < WIZARD_STEPS.length - 1 ? (
+            {activeStepNum < WIZARD_STEPS.length ? (
               <button
                 type="button"
-                onClick={() => setActiveStepIdx((i) => Math.min(WIZARD_STEPS.length - 1, i + 1))}
+                onClick={() => setActiveStepNum((n) => Math.min(WIZARD_STEPS.length, n + 1))}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold transition"
               >
                 Siguiente Paso
